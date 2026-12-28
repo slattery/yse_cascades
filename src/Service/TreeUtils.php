@@ -2,179 +2,97 @@
 
 namespace Drupal\yse_cascades\Service;
 
-
-use Drupal\Core\Entity\ContentEntityForm;
-use Drupal\Core\Entity\EntityFieldManagerInterface;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\EntityInterface;
-use Drupal\Core\Entity\TranslatableInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
-use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Menu\MenuLinkManagerInterface;
-use Drupal\menu_item_extras\Entity\MenuItemExtrasMenuLinkContent;
 use Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface;
-use Drupal\menu_link_content\Entity\MenuLinkContent as MenuLinkContentBase;
-use Drupal\node\Entity\Node as NodeLoader;
+use Drupal\menu_link_content\MenuLinkContentInterface;
+use Drupal\pathauto\AliasCleanerInterface;
 
+/**
+ * Collects values from the fields of menu links, going up the hierarchy.
+ *
+ * The name of a field tells what to do with it. In the results, each field has:
+ * - technique: the behavior, such as "catalog".
+ * - field_name: the name of the field.
+ * - source_nodes: the IDs of the nodes that the menu links go to.
+ * - value_string: titles of menu links, or values of the field.
+ * - value_object: node IDs, field values or, for levelup, the menu link.
+ * The last three are NULL, or arrays keyed by the plugin ID of the menu link.
+ */
 class TreeUtils {
 
   /**
-   * The entity type manager.
-   *
-   * @var \Drupal\Core\Entity\EntityTypeManagerInterface
+   * The behaviors that go up the hierarchy, keyed by the start of field names.
    */
-  protected $entityTypeManager;
+  protected const array TECHNIQUES = [
+    'field_onestop' => 'onestop',
+    'field_catalog' => 'catalog',
+    'field_collect' => 'collect',
+    'field_levelup' => 'levelup',
+    'field_path_shortcode' => 'swapout',
+  ];
+
+  public function __construct(
+    protected MenuLinkManagerInterface $menuLinkManager,
+    protected MenuLinkTreeHandlerInterface $menuLinkTreeHandler,
+    protected AliasCleanerInterface $aliasCleaner,
+  ) {}
 
   /**
-   * The entity field manager.
+   * Collects the values of all special fields of a menu link.
    *
-   * @var \Drupal\Core\Entity\EntityFieldManagerInterface
-   */
-  protected $entityFieldManager;
-
-  /**
-   * The menu link manager.
+   * @param string $plugin_id
+   *   The plugin ID of the menu link.
+   * @param string[]|null $ancestors
+   *   The plugin IDs of the link and its ancestors, nearest first.
+   * @param string|null $only_field
+   *   The name of the only field to collect.
    *
-   * @var \Drupal\Core\Menu\MenuLinkManagerInterface
+   * @return array
+   *   The results, keyed by field name.
    */
-  protected $menuLinkManager;
-
-  /**
-   * The menu link tree handler.
-   *
-   * @var \Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface
-   */
-  protected $menuLinkTreeHandler;
-
-  /**
-   * NOT SURE IF THIS BECOMES A SHARED VAR..
-   * It is passed in
-   * The form state.
-   *
-   * @var \Drupal\Core\Form\FormStateInterface
-   */
-  //protected $formState;
-
-  /**
-   * FieldUtils constructor.
-   *
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
-   *  Entity type manager.
-   * @param \Drupal\Core\Entity\EntityFieldManagerInterface $entity_field_manager
-   *  The entity field manager.
-   * @param \Drupal\Core\Menu\MenuLinkManagerInterface $menu_link_manager
-   *  The menu link manager
-   * @param \Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface $menu_link_tree_handler
-   *  The menu link tree handler
-   */
-  public function __construct(EntityTypeManagerInterface $entity_type_manager, EntityFieldManagerInterface $entity_field_manager, MenuLinkManagerInterface $menu_link_manager, MenuLinkTreeHandlerInterface $menu_link_tree_handler) {
-    $this->entityTypeManager = $entity_type_manager; //is this better than NodeInterface::load()?
-    $this->entityFieldManager = $entity_field_manager;
-    $this->menuLinkManager = $menu_link_manager;
-    $this->menuLinkTreeHandler = $menu_link_tree_handler;
-  }
-
-  /**
-   * Gathering could end up looking like
-   * $gathering = [
-   *  'field_catalog_one' => [
-   *    'technique' => 'catalog',
-   *    'field_name' => 'field_catalog_one',
-   *    'value_string = '23|24|25',
-   *    'value_object  = [23,24,25]
-   *  ],
-   *  'field_catalog_abc' => [
-   *    'technique' => 'catalog',
-   *    'field_name' => 'field_catalog_abc',
-   *    'value_string = '13|24|3003',
-   *    'value_object  = [13,24,3003]
-   *  ],
-   *  'field_feature_thing' => [
-   *    'technique' => 'catalog',
-   *    'field_name' => 'field_feature_thing',
-   *    'value_string = 'Super thing like a para',
-   *    'value_object  = [markup ? "Super thing like a para"]
-   *  ],
-   *  'field_collect_abc' => [
-   *    'technique' => 'collect',
-   *    'field_name' => 'field_collect_abc',
-   *    'value_string = 'tom|disk|harry|subarrays|get|flattened',
-   *    'value_objext  = ['tom','disk','harry','subarrays','get','flattened']
-   *  ],
-   *  field_levelup_homenode' => [
-   *    'technique' => 'levelup',
-   *    'field_name' => 'field_levelup_homenode',
-   *    'value_string = '1003',
-   *    'value_object = [Node]
-   *  ],
-   *  'field_onestop_homenode' => [
-   *    'technique' => 'onestop',
-   *    'field_name' => 'field_levelup_homenode',
-   *    'value_string = '1003',
-   *  ]
-   * ]
-   *s
-   */
-  function harvest_menu_link_content_extras($plugin_id, $ancestors = NULL, $fieldname = NULL) {
-    $gathering = NULL;
-    $startlink = $this->menuLinkManager->createInstance($plugin_id);
-    if (!empty($startlink)) {
-      $mlientity = $this->menuLinkTreeHandler->getMenuLinkItemEntity($startlink);
-      $ancestors = $ancestors ?? $this->menuLinkManager->getParentIds($plugin_id);
-      $anchornid = $startlink->getRouteParameters()['node'];
-
-      foreach ($mlientity->getFieldDefinitions() as $field_name => $field_def) {
-        //fields per bundle
-        if (empty($fieldname) || ($fieldname == $field_name)) {
-          if (!($field_def instanceof BaseFieldDefinition)) {
-            //someday make this plugin and load available plugins
-            //return first matching ancestor nid
-            if (str_starts_with($field_name, 'field_onestop')) {
-              $harvest = self::climb_and_gather($ancestors, 'onestop', $field_name);
-              $gathering[$field_name] = $harvest;
-            }
-            //return matching ancestor nids
-            if (str_starts_with($field_name, 'field_catalog')) {
-              $harvest = self::climb_and_gather($ancestors, 'catalog', $field_name);
-              $gathering[$field_name] = $harvest;
-            }
-            // return instance field value (type is variable)
-            if (str_starts_with($field_name, 'field_feature')) {
-              if (!empty($mlientity->get($field_name)->getString())) {
-                $gathering[$field_name] = [
-                  'technique' => 'feature',
-                  'field_name' => $field_name,
-                  'source_nodes' => [$anchornid],
-                  'value_string' => [$mlientity->get($field_name)->getString()],
-                  'value_object' => $mlientity->get($field_name)->getValue(), //(array)
-                ];
-              }
-            }
-            // return matching ancestor field values
-            if (str_starts_with($field_name, 'field_collect')) {
-              $harvest = self::climb_and_gather($ancestors, 'collect', $field_name);
-              $gathering[$field_name] = $harvest;
-            }
-            // return first matching ancestor node enity
-            if (str_starts_with($field_name, 'field_levelup')) {
-              $harvest = self::climb_and_gather($ancestors, 'levelup', $field_name);
-              $gathering[$field_name] = $harvest;
-            }
-            if ($field_name == 'field_path_shortcode') {
-              $harvest = self::climb_and_gather($ancestors, 'swapout', $field_name);
-              $gathering[$field_name] = $harvest;
-            }
-          }
+  public function harvestMenuLinkContentExtras(string $plugin_id, ?array $ancestors = NULL, ?string $only_field = NULL): array {
+    $plugin = $this->menuLinkManager->createInstance($plugin_id);
+    $link = $this->menuLinkTreeHandler->getMenuLinkItemEntity($plugin);
+    $ancestors ??= $this->menuLinkManager->getParentIds($plugin_id);
+    $results = [];
+    foreach ($link->getFieldDefinitions() as $field_name => $definition) {
+      if ($definition instanceof BaseFieldDefinition || ($only_field && $only_field !== $field_name)) {
+        continue;
+      }
+      // A feature only counts on the link itself.
+      if (str_starts_with($field_name, 'field_feature') && !empty($link->get($field_name)->getString())) {
+        $results[$field_name] = [
+          'technique' => 'feature',
+          'field_name' => $field_name,
+          'source_nodes' => array_filter([$plugin->getRouteParameters()['node'] ?? NULL]),
+          'value_string' => [$link->get($field_name)->getString()],
+          'value_object' => $link->get($field_name)->getValue(),
+        ];
+      }
+      foreach (self::TECHNIQUES as $prefix => $technique) {
+        if ($technique === 'swapout' ? $field_name === $prefix : str_starts_with($field_name, $prefix)) {
+          $results[$field_name] = $this->climbAndGather($ancestors, $technique, $field_name);
         }
       }
     }
-    return $gathering;
+    return $results;
   }
 
-  function climb_and_gather($plugin_ids, $technique = 'catalog', $field_name = NULL) {
-    //maybe the services will be loaded above
-    $joinchar = "|"; //if we getString on value list, we'll get commas in there.
-
+  /**
+   * Collects the values of one field.
+   *
+   * @param string[] $plugin_ids
+   *   The plugin IDs of the menu links, nearest first.
+   * @param string $technique
+   *   One of "onestop", "catalog", "collect", "levelup" and "swapout".
+   * @param string $field_name
+   *   The name of the field.
+   *
+   * @return array
+   *   The result, as described for this class.
+   */
+  public function climbAndGather(array $plugin_ids, string $technique, string $field_name): array {
     $result = [
       'technique' => $technique,
       'field_name' => $field_name,
@@ -182,68 +100,106 @@ class TreeUtils {
       'value_string' => NULL,
       'value_object' => NULL,
     ];
-
     foreach ($plugin_ids as $plugin_id) {
-      $menu_link = $this->menuLinkManager->createInstance($plugin_id);
-      $menu_xtra = $this->menuLinkTreeHandler->getMenuLinkItemEntity($menu_link);
-      $result_string = $result_value = $result_nid = $result_link = $result_node = NULL;
-      //HOW SHOULD WE TREAT NULLS IN A COLLECT OR CATALOG?
-      //NOW WE WILL EXCLUDE THEM SO THE ARRAY HAS NO GAPS
-      //using php empty rather than isEmpty so boolean 0 is ignored in this scheme
-      if ($menu_xtra->hasField($field_name)) {
-        $result_string = $menu_xtra->get($field_name)->getString();
-        $result_value = $menu_xtra->get($field_name)->getValue();
-        $result_nid = $menu_link->getRouteParameters()['node'];
-        $result_link = ($technique == 'levelup') ? $menu_xtra : NULL;
-        //$result_link = ($technique == 'levelup') ? $menu_xtra->getUrlObject()->toString() : NULL;
-        //$result_node = ($technique == 'levelup') ? $this->entityTypeManager->getStorage('node')->load($result_nid) : NULL;
-        //keep looping for collect and catalog, end loop for onestop and levelup.
-        //adding plugin_id bc token arrays are built from assoc inputs.
+      $plugin = $this->menuLinkManager->createInstance($plugin_id);
+      $link = $this->menuLinkTreeHandler->getMenuLinkItemEntity($plugin);
+      if (!$link?->hasField($field_name)) {
+        continue;
+      }
+      // Skip empty values, including 0 for boolean fields. Only swapout uses
+      // them: it falls back to the title.
+      $value = $link->get($field_name)->getString();
+      if (empty($value) && $technique !== 'swapout') {
+        continue;
+      }
+      $use_value = $technique === 'collect' || ($technique === 'swapout' && !empty($value));
+      $result['value_string'][$plugin_id] = $use_value ? $value : $link->getTitle();
+      // Links to other things than nodes have no node ID.
+      $nid = $plugin->getRouteParameters()['node'] ?? NULL;
+      if ($nid) {
+        $result['source_nodes'][$plugin_id] = $nid;
+      }
+      switch ($technique) {
+        case 'catalog':
+          $result['value_object'][$plugin_id] = $nid;
+          break;
 
-        if (empty($menu_xtra->get($field_name)->getString())) {
-          //only scareups can proceed with empties bc swapout
-          switch ($technique) {
-            case 'swapout':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              continue 2;
-          }
-        }
-        else {
-          switch ($technique) {
-            case 'catalog':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_nid;
-              continue 2;
-            case 'onestop':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_nid;
-              break;
-            case 'collect':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $result_string;
-              $result['value_object'][$plugin_id] = $result_value;
-              continue 2;
-            case 'levelup':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_link;
-              break;
-            case 'swapout':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $result_string;
-              continue 2;
-          }
-        }
+        case 'collect':
+          $result['value_object'][$plugin_id] = $link->get($field_name)->getValue();
+          break;
+
+        // These two end at the first positive value.
+        case 'onestop':
+          $result['value_object'][$plugin_id] = $nid;
+          break 2;
+
+        case 'levelup':
+          $result['value_object'][$plugin_id] = $link;
+          break 2;
       }
     }
-
-    //package strings.  if we need to truly flatten all for commas then
-    //return iterator_to_array(new \RecursiveIteratorIterator(new \RecursiveArrayIterator($value)), FALSE);
-    //$result[$field_name]['value_string'] = implode($joinchar, $result[ $field_name ]['value_string']);
     return $result;
+  }
+
+  /**
+   * Gets the part of the path for a menu link itself.
+   *
+   * @param \Drupal\menu_link_content\MenuLinkContentInterface $link
+   *   The menu link.
+   *
+   * @return string
+   *   The shortcode or, if it has none, the title, cleaned for use in a path.
+   */
+  public function getStepSelf(MenuLinkContentInterface $link): string {
+    return $this->aliasCleaner->cleanString($this->getValue($link, 'field_path_shortcode') ?: $link->getTitle());
+  }
+
+  /**
+   * Gets the parts of the path that come before the one of a menu link.
+   *
+   * They end at the nearest levelup link, whose prefix comes first.
+   *
+   * @param \Drupal\menu_link_content\MenuLinkContentInterface $link
+   *   The menu link.
+   * @param string[] $trail
+   *   The plugin IDs of the link and its ancestors, nearest first.
+   *
+   * @return string[]
+   *   The parts, the highest first. They have not been cleaned.
+   */
+  public function getStepParents(MenuLinkContentInterface $link, array $trail): array {
+    // For now, only one levelup field per menu is supported.
+    $levelup = NULL;
+    foreach (array_keys($link->getFieldDefinitions()) as $field_name) {
+      if (str_starts_with($field_name, 'field_levelup')) {
+        $found = $this->climbAndGather($trail, 'levelup', $field_name)['value_object'];
+        $levelup = $found ? reset($found) : NULL;
+        break;
+      }
+    }
+    $prefix = $levelup ? $this->getValue($levelup, 'field_path_prefix') : '';
+    $prefix = $prefix === '' ? [] : ['stepparents_prefix' => $prefix];
+    if ($levelup?->getPluginId() === $link->getPluginId()) {
+      return $prefix;
+    }
+
+    $steps = $this->climbAndGather($trail, 'swapout', 'field_path_shortcode')['value_string'] ?? [];
+    unset($steps[$link->getPluginId()]);
+    $parents = [];
+    foreach ($steps as $plugin_id => $step) {
+      $parents = [$plugin_id => $step] + $parents;
+      if ($plugin_id === $levelup?->getPluginId()) {
+        return $prefix + $parents;
+      }
+    }
+    return $parents;
+  }
+
+  /**
+   * Gets the value of a field that not every menu has.
+   */
+  protected function getValue(MenuLinkContentInterface $link, string $field_name): string {
+    return $link->hasField($field_name) ? $link->get($field_name)->getString() : '';
   }
 
 }

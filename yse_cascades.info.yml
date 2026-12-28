@@ -1,11 +1,14 @@
----
-core_version_requirement: '^9 || ^10'
-dependencies:
-  - drupal:help
-  - menu_item_extras:menu_item_extras
-  - menu_entity_index:menu_entity_index
-description: 'Support arbitrary levelups in a hierarchy for nav and data passthrough.'
 name: 'YSE Cascades'
-package: 'YSE Custom'
 type: module
-version: v2.0.5
+description: 'Lets fields on menu links act as signals in a hierarchy, for navigation, URL aliases and tokens.'
+package: 'YSE Custom'
+version: v3.0.0
+core_version_requirement: ^11.5
+dependencies:
+  - drupal:menu_link_content
+  - drupal:menu_ui
+  - drupal:node
+  - menu_entity_index:menu_entity_index
+  - menu_item_extras:menu_item_extras
+  - pathauto:pathauto
+  - token:token

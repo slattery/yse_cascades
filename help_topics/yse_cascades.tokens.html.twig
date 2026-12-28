@@ -1,0 +1,24 @@
+---
+label: 'Using cascading values in tokens and URL aliases'
+top_level: true
+related:
+  - yse_cascades.fields
+---
+<h2>{% trans %}Goal{% endtrans %}</h2>
+<p>{% trans %}Use values from the menu links above a page in its URL alias, or anywhere else that takes tokens.{% endtrans %}</p>
+<h2>{% trans %}Values of fields{% endtrans %}</h2>
+<p>{% trans %}The name of the token starts with <em>token_</em> instead of <em>field_</em>. Start with <em>node:</em>, or with <em>current-page:</em> for the page that is being viewed.{% endtrans %}</p>
+<ul>
+  <li><code>[node:cascades:token_catalog_x:values:join:, ]</code> {% trans %}The titles of the menu links, or the values of a collect or feature field{% endtrans %}</li>
+  <li><code>[node:cascades:token_onestop_x:source:first]</code> {% trans %}The ID of the page{% endtrans %}</li>
+  <li><code>[node:cascades:token_levelup_x:levelup]</code> {% trans %}The ID of the nearest levelup page{% endtrans %}</li>
+  <li><code>[node:cascades:token_levelup_x:levelup:node:title]</code> {% trans %}Any token of that page{% endtrans %}</li>
+  <li><code>[node:cascades:token_levelup_x:levelup:content:title]</code> {% trans %}Any token of its menu link{% endtrans %}</li>
+</ul>
+<h2>{% trans %}URL aliases{% endtrans %}</h2>
+<ol>
+  <li>{% trans %}In the <em>Manage</em> administrative menu, navigate to <em>Configuration</em> &gt; <em>Search and metadata</em> &gt; <em>URL aliases</em> &gt; <em>Patterns</em>.{% endtrans %}</li>
+  <li>{% trans %}Add a pattern for content:{% endtrans %} <code>[node:cascades:stepparents:join-path]/[node:cascades:stepself]</code></li>
+  <li>{% trans %}If a pattern uses a field token whose values contain slashes, add the last part of the token to <em>Safe tokens</em> in the <em>Settings</em> tab.{% endtrans %}</li>
+</ol>
+<p>{% trans %}The alias has the prefix and shortcode of the nearest levelup link, the shortcodes of the links between them, and the shortcode of the page. Links without a shortcode use their title. After changing a menu link, save the pages below it again to update their aliases.{% endtrans %}</p>
