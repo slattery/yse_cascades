@@ -1,101 +1,127 @@
-# YSE Cascading Content
+# YSE Cascades
 
-This module tracks hierarchy and helps pages, nodes, and menus to work together as a logical collection with secondary nav and cascading field potential.
+## Introduction
 
-## Dependencies
+This module lets fields on menu links act as signals in a hierarchy. Pages can
+take values from the menu links above them, through tokens. For example:
 
-This module relies on having menu fields configured using menu_item_extra, which serves to indicate when a menu item's node serves as a 'levelup', meaning everything below that and above another levelup has a hierarchical relationship to the levelup page as a sub or chapter, etc.
+- URL aliases that follow the menu, with a short name for each step.
+- The home page of the section that a page belongs to.
+- A list of all pages above this one that have a box ticked.
 
-This module uses menu_entity_index to help keep track when multiple links point to the same node.
+It also puts the fields of the menu link on the form of the page, and reports
+there which menu links go to the page and which values it can use.
 
-## Safe Token Setting
+## Requirements
 
-Array type tokens use the pathauto service to make strings safe, but if there will be feature or collect tokens that you want to use in a path, you must go to
-/admin/config/search/path/settings and declare them as safe tokens, or add them to the pathauto.settings.yml under 'safe_tokens'
+- Drupal 11.5 or later, with the core Custom Menu Links, Menu UI and Node
+  modules
+- PHP 8.3 or later
+- [Menu Item Extras](https://www.drupal.org/project/menu_item_extras) 3.2
+- [Menu Entity Index](https://www.drupal.org/project/menu_entity_index) 1.7
+- [Pathauto](https://www.drupal.org/project/pathauto) 1.13
+- [Token](https://www.drupal.org/project/token) 1.15
 
-## Nodeform Support
+Sites on Drupal 10 should stay on version 2.1.
 
-This module has a Service which alters the node edit and add forms.  Please check for current hardcoded type/bundle status.   Menu Link Content Extra fields and viewmode should be accessible for Extras enabled menus from the node forms.
+## Installation
 
-Please use the 'nodeform' form mode (found in install dir) for your menus until we support this in config.
+Install as you would any custom Drupal module. If this repository is listed in
+your project's `composer.json`:
 
-## Token Behaviors
+```bash
+composer require slattery/yse_cascades:^3.0
+drush pm:install yse_cascades
+```
 
-There are currently six behaviors for admin created fields. There is a naming convention for fields created using menu_item_extras that will signal their function in a menu hierarchy.
-- onestop
-- catalog
-- collect
-- feature
-- levelup
-- swapout
+When updating from version 2, read [CHANGELOG.md](CHANGELOG.md) first, then run
+the database updates.
 
-Behaviors play out in the `yse_cascades.tree_utils` service.
+The module adds four example fields to the main menu:
+`field_catalog_sharepoint`, `field_levelup_homenode`, `field_path_prefix` and
+`field_path_shortcode`.
 
-There are also two special fields to go with 'levelup', `field_path_prefix` and `field_path_shortcode`.   There is a special base field called `primary` which signals that if there are more than one menu item pointing to a given node, the primary is the one that belongs in the nodeform, and is the basis for pathbuilding.
+## Configuration
 
-There are four token segments that will return values
- - values:  an array of strings, skips empties
- - source:  an array of nids
- - levelup: a single nid
+### Fields
 
-### onestop: boolean field (values)
+Add fields to a menu at *Structure > Menus > (menu) > Manage fields*. The start
+of the machine name decides what a field does:
 
-Fields that have names like field_onestop_* will look for the first positive value and return the node id tha them menu item holds (if a link is external or unrouted, no value will return.) 'values' will return a one-element array, so use 'first' to get the nid.  ex: [cascades:field_onestop_nicenode:values:first]
+| Field | Type | What it gives |
+|---|---|---|
+| `field_onestop_*` | Boolean | The nearest link, going up, where it is ticked |
+| `field_catalog_*` | Boolean | All links, going up, where it is ticked |
+| `field_collect_*` | Text | All its values, going up |
+| `field_feature_*` | Text | Its value on the link of the page itself only |
+| `field_levelup_*` | Boolean | The nearest link where it is ticked, with its page |
+| `field_path_shortcode` | Text | A short name for paths, instead of the title |
+| `field_path_prefix` | Text | The start of paths, on levelup links only |
 
-### catalog: boolean field
-Fields with positive values will have their associated nids added to the array. calling for 'catalog' by itself should give you an comma delimited array.   Calling the 'values' token allows for array features like 'first' and 'join'
-ex: [cascades:field_catalog_nicenodes:values:join:-] // 1-2-3
+Going up starts at the link of the page itself. Empty values are skipped. Add
+only one levelup field to each menu: paths use the first one.
 
-### collect: text field
+### Page form
 
-Fields with positive values will be added to the array.  'values' will return strings, 'objects' will give you the returm of getValue() on the field, which may contain markup, etc.
-ex: [cascades:field_collect_nicenodes:values:first] //one
+The fields show under *Menu settings* on the form of a page if they are in the
+*Node Menu Form* display of the menu, at *Manage form display*. Only text
+fields, checkboxes and select lists with one value are supported. People need
+the *Administer menus and menu links* permission.
 
-### feature: text field
-Tokens look only at the current menu item for a value
-ex: [cascades:field_feature_basketball:values:first] //spalding
+To show the two reports, choose the menus and entity types to track at
+*Configuration > Search and metadata > Menu Entity Index*, then place *Menu
+Links* and *Inheritance Node List* in the form display of the content type.
 
-### levelup: boolean field
+### Primary link
 
-Like onestop, the first positive value in the hierarchy climb will be the array eleeent returned.  'levelup' alone returns the nid associated with the orimary menu item.  There are subsegments for 'content' which gives access to the menu item content from the levelup node's primary menu item, and 'node' which returns values from the associated node itself.
-ex: [cascades:field_levelup_homenode:values:first] \\ 6436
-ex: [cascades:token_levelup_homenode:levelup:content:title] \\ Menu Link Title
-ex: [cascades:token_levelup_homenode:levelup:node:title] \\ Node Title
+If several menu links go to the same page, only the primary one is used for the
+page form and for tokens. To choose another one, edit that menu link and tick
+*Primary*: the others are cleared. If the primary link is deleted, the first
+link in the default menu of the content type is used until another link to the
+page is saved. Only links that are stored as `entity:node/1` count, which is
+what choosing a page by its title does.
 
-### swapout: alias
+### Tokens
 
-This is an alias for field_path_shortcode used in a swapout call
-during pathbuilding.
+Replace `field_` with `token_` in the name of the field. The tokens start with
+`node:`, or with `current-page:` for the page that is being viewed.
 
+| Token | Result |
+|---|---|
+| `[node:cascades:token_catalog_x:values:join:, ]` | Titles of the links |
+| `[node:cascades:token_catalog_x:source:join:, ]` | IDs of their pages |
+| `[node:cascades:token_onestop_x:source:first]` | ID of the page |
+| `[node:cascades:token_collect_x:values:join:-]` | Values of the field |
+| `[node:cascades:token_feature_x:values:first]` | Value of the field |
+| `[node:cascades:token_levelup_x:levelup]` | ID of the levelup page |
+| `[node:cascades:token_levelup_x:levelup:node:title]` | Any token of the page |
+| `[node:cascades:token_levelup_x:levelup:content:title]` | Any token of its link |
+| `[node:cascades:stepparents:join-path]` | Path of the links above |
+| `[node:cascades:stepself]` | Shortcode or title of the link itself |
 
-### Pathbuilding
+Links that do not go to a page have no ID, so `source` leaves them out.
 
-There are two tokens that call on two fixed name fields to build paths: 'field_path_prefix' and 'field_path_shortcode'
+### URL aliases
 
- - stepparents: an array of path-friendly strings from the menu hierarchy that come from 'field_path_shortcode' with the menu item title for fallback
- - stepself: a string with the 'current' 'field_path_shortcode' or menu item title
+Use this Pathauto pattern to let aliases follow the menu:
 
-If any adjacent field_levelup_* field is positive in the climb, the path will start from that node and include the field_path_prefix string.
+```
+[node:cascades:stepparents:join-path]/[node:cascades:stepself]
+```
 
-ex: [cascades:stepparents:join-path] // one/two/three
-ex: [cascades:stepself] // four
-With fully populated shortcodes
-ex: [cascades:stepparents:join-path]/[cascades:stepself] // one/two/three/four
-ex: [cascades:stepparents:join-path]/[node:title] // one/two/three/four-is-the-title
-With some menu items falling back
-ex: [cascades:stepparents:join-path]/[cascades:stepself] //one/there-are-two/three/four
+The path starts at the nearest levelup link, with its prefix and shortcode. For
+the levelup page itself, only the prefix comes before its shortcode. For
+example, with the prefix `about` and the shortcode `team` on the levelup link,
+a page two steps below it gets `about/team/staff/jane-doe`.
 
+- An alias is made before the menu link of a new page exists. Save the page
+  again to get the right one. The same goes for the pages below a menu link
+  that has changed.
+- Pathauto cleans the values of field tokens. If they contain slashes to keep,
+  add the last part of the token to *Safe tokens* in Pathauto's settings.
 
-## Nodeform additions
+With the core Help module installed, see also `/admin/help/yse_cascades`.
 
-We add per-menu item fields that are not base fields or view mode, into the node form where you specify the menu link parent and position on the nodeform
+## Maintainers
 
-We also add extra fields under the normal fields for menu item reports per node.
-
-## TODO
-
-- More caching with node and menu link content dependencies
-- Try to update path with any save, right now second save does it.
-- Sometimes we get a more-than-one-editor warning
-- look for preprocess bloat
-- try to trigger invisiblity on any found _levelup_ field
+- [slattery](https://github.com/slattery)

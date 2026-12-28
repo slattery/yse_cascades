@@ -1,0 +1,34 @@
+---
+label: 'Adding cascading fields to a menu'
+top_level: true
+related:
+  - yse_cascades.tokens
+---
+<h2>{% trans %}Goal{% endtrans %}</h2>
+<p>{% trans %}Let menu links carry values that the pages below them can use, and edit those values on the form of the page.{% endtrans %}</p>
+<h2>{% trans %}Steps{% endtrans %}</h2>
+<ol>
+  <li>{% trans %}In the <em>Manage</em> administrative menu, navigate to <em>Structure</em> &gt; <em>Menus</em>, edit the menu and open <em>Manage fields</em>.{% endtrans %}</li>
+  <li>{% trans %}Add a field. The start of its machine name decides what it does: see below.{% endtrans %}</li>
+  <li>{% trans %}Open <em>Manage form display</em>, enable the <em>Node Menu Form</em> display under <em>Custom display settings</em>, and place the field in that display.{% endtrans %}</li>
+  <li>{% trans %}Edit a page. The field is under <em>Menu settings</em>, if its content type can be placed in the menu.{% endtrans %}</li>
+</ol>
+<h2>{% trans %}What the fields do{% endtrans %}</h2>
+<dl>
+  <dt><code>field_onestop_*</code> {% trans %}(boolean){% endtrans %}</dt>
+  <dd>{% trans %}Finds the nearest link, going up the menu, where it is ticked.{% endtrans %}</dd>
+  <dt><code>field_catalog_*</code> {% trans %}(boolean){% endtrans %}</dt>
+  <dd>{% trans %}Lists all links, going up the menu, where it is ticked.{% endtrans %}</dd>
+  <dt><code>field_collect_*</code> {% trans %}(text){% endtrans %}</dt>
+  <dd>{% trans %}Lists its values, going up the menu.{% endtrans %}</dd>
+  <dt><code>field_feature_*</code> {% trans %}(text){% endtrans %}</dt>
+  <dd>{% trans %}Gives its value on the link of the page itself only.{% endtrans %}</dd>
+  <dt><code>field_levelup_*</code> {% trans %}(boolean){% endtrans %}</dt>
+  <dd>{% trans %}Marks the start of a section. Pages below it can use its page and menu link, and their paths start there. Add only one to each menu.{% endtrans %}</dd>
+  <dt><code>field_path_shortcode</code> {% trans %}(text){% endtrans %}</dt>
+  <dd>{% trans %}Replaces the title of the link in paths.{% endtrans %}</dd>
+  <dt><code>field_path_prefix</code> {% trans %}(text){% endtrans %}</dt>
+  <dd>{% trans %}Comes first in the paths of a section. Only used on levelup links.{% endtrans %}</dd>
+</dl>
+<h2>{% trans %}Pages with several menu links{% endtrans %}</h2>
+<p>{% trans %}Only the primary link counts for the form and for tokens. To choose another one, edit that menu link and tick <em>Primary</em>. The others are cleared.{% endtrans %}</p>
