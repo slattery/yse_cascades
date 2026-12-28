@@ -121,7 +121,7 @@ class TreeUtils {
     if (!empty($startlink)) {
       $mlientity = $this->menuLinkTreeHandler->getMenuLinkItemEntity($startlink);
       $ancestors = $ancestors ?? $this->menuLinkManager->getParentIds($plugin_id);
-      $anchornid = $startlink->getRouteParameters()['node'];
+      $anchornid = $startlink->getRouteParameters()['node'] ?? NULL;
 
       foreach ($mlientity->getFieldDefinitions() as $field_name => $field_def) {
         //fields per bundle
@@ -144,7 +144,7 @@ class TreeUtils {
                 $gathering[$field_name] = [
                   'technique' => 'feature',
                   'field_name' => $field_name,
-                  'source_nodes' => [$anchornid],
+                  'source_nodes' => array_filter([$anchornid]),
                   'value_string' => [$mlientity->get($field_name)->getString()],
                   'value_object' => $mlientity->get($field_name)->getValue(), //(array)
                 ];
@@ -186,56 +186,43 @@ class TreeUtils {
     foreach ($plugin_ids as $plugin_id) {
       $menu_link = $this->menuLinkManager->createInstance($plugin_id);
       $menu_xtra = $this->menuLinkTreeHandler->getMenuLinkItemEntity($menu_link);
-      $result_string = $result_value = $result_nid = $result_link = $result_node = NULL;
       //HOW SHOULD WE TREAT NULLS IN A COLLECT OR CATALOG?
       //NOW WE WILL EXCLUDE THEM SO THE ARRAY HAS NO GAPS
       //using php empty rather than isEmpty so boolean 0 is ignored in this scheme
       if ($menu_xtra->hasField($field_name)) {
         $result_string = $menu_xtra->get($field_name)->getString();
         $result_value = $menu_xtra->get($field_name)->getValue();
-        $result_nid = $menu_link->getRouteParameters()['node'];
-        $result_link = ($technique == 'levelup') ? $menu_xtra : NULL;
-        //$result_link = ($technique == 'levelup') ? $menu_xtra->getUrlObject()->toString() : NULL;
-        //$result_node = ($technique == 'levelup') ? $this->entityTypeManager->getStorage('node')->load($result_nid) : NULL;
+        // Links to other things than nodes have no node ID.
+        $result_nid = $menu_link->getRouteParameters()['node'] ?? NULL;
         //keep looping for collect and catalog, end loop for onestop and levelup.
         //adding plugin_id bc token arrays are built from assoc inputs.
 
-        if (empty($menu_xtra->get($field_name)->getString())) {
-          //only scareups can proceed with empties bc swapout
-          switch ($technique) {
-            case 'swapout':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              continue 2;
-          }
+        // Only swapout uses empty values: it falls back to the title.
+        if (empty($result_string) && $technique !== 'swapout') {
+          continue;
         }
-        else {
-          switch ($technique) {
-            case 'catalog':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_nid;
-              continue 2;
-            case 'onestop':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_nid;
-              break;
-            case 'collect':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $result_string;
-              $result['value_object'][$plugin_id] = $result_value;
-              continue 2;
-            case 'levelup':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $menu_xtra->getTitle();
-              $result['value_object'][$plugin_id] = $result_link;
-              break;
-            case 'swapout':
-              $result['source_nodes'][$plugin_id] = $result_nid;
-              $result['value_string'][$plugin_id] = $result_string;
-              continue 2;
-          }
+        $use_value = $technique === 'collect' || ($technique === 'swapout' && !empty($result_string));
+        $result['value_string'][$plugin_id] = $use_value ? $result_string : $menu_xtra->getTitle();
+        if ($result_nid) {
+          $result['source_nodes'][$plugin_id] = $result_nid;
+        }
+        switch ($technique) {
+          case 'catalog':
+            $result['value_object'][$plugin_id] = $result_nid;
+            break;
+
+          case 'collect':
+            $result['value_object'][$plugin_id] = $result_value;
+            break;
+
+          // These two end at the first positive value.
+          case 'onestop':
+            $result['value_object'][$plugin_id] = $result_nid;
+            break 2;
+
+          case 'levelup':
+            $result['value_object'][$plugin_id] = $menu_xtra;
+            break 2;
         }
       }
     }

@@ -89,6 +89,9 @@ class TokenTest extends CascadesKernelTestBase {
 
     $this->assertSame('Section link', $this->token('token_onestop_nice:values:first', $leaf));
     $this->assertSame($section, $this->token('token_onestop_nice:source:first', $leaf));
+    // Onestop and levelup end at the first positive value, the others go on.
+    $this->assertSame($section, $this->token('token_onestop_nice:source:join:-', $leaf));
+    $this->assertSame($section, $this->token('token_levelup_homenode:source:join:-', $leaf));
     $this->assertSame('Section link-Top link', $this->token('token_catalog_sharepoint:values:join:-', $leaf));
     $this->assertSame("$section-$top", $this->token('token_catalog_sharepoint:source:join:-', $leaf));
     $this->assertSame('three-two-one', $this->token('token_collect_nice:values:join:-', $leaf));
@@ -122,6 +125,23 @@ class TokenTest extends CascadesKernelTestBase {
     foreach ($expected as $title => $alias) {
       $this->assertSame($alias, \Drupal::token()->replacePlain($path, ['node' => $this->pages[$title]]));
     }
+  }
+
+  /**
+   * Tests a hierarchy with a link that does not go to a page.
+   */
+  public function testExternalParent(): void {
+    $this->links['External'] = $this->createLink($this->pages['Top'], [
+      'title' => 'External',
+      'link' => ['uri' => 'https://example.com'],
+      'parent' => $this->links['Section']->getPluginId(),
+      'field_catalog_sharepoint' => 1,
+    ]);
+    $this->addPage('Under', 'External');
+    $under = $this->pages['Under'];
+    $this->assertSame('External, Section link, Top link', $this->token('token_catalog_sharepoint:values:join:, ', $under));
+    $this->assertSame($this->pages['Section']->id() . '-' . $this->pages['Top']->id(), $this->token('token_catalog_sharepoint:source:join:-', $under));
+    $this->assertSame('prefix/section/external', $this->token('stepparents:join-path', $under));
   }
 
   /**
