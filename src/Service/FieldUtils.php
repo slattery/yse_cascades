@@ -89,14 +89,6 @@ class FieldUtils {
   protected $treeUtils;
 
   /**
-   * The field definition. ONLY IF THIS IS A VAR WE PASS AROUND
-   * Not if we use the object class I guess.
-   *
-   * @var \Drupal\Core\Field\BaseFieldDefinition
-   */
-  protected $primaryFieldDefinition;
-
-  /**
    * The current database connection.
    *
    * @var \Drupal\Core\Database\Connection
@@ -147,38 +139,39 @@ class FieldUtils {
   }
 
   /**
-   * Get the FieldDefinition object required to render this field's formatter.
+   * Gets the definition of the "primary" base field of menu links.
+   *
+   * This is static because hook_entity_base_field_info() needs it: creating
+   * this service there also creates the Menu Entity Index tracker, which can
+   * rebuild the router and query menu links before their fields are known.
    *
    * @return \Drupal\Core\Field\BaseFieldDefinition
-   *   The field definition.   *
+   *   The field definition.
    */
-  public function getPrimaryFieldDefinition() {
-    if (!isset($this->primaryFieldDefinition)) {
-      $this->primaryFieldDefinition = BaseFieldDefinition::create('boolean')
-        ->setLabel(t('Primary'))
-        ->setName('primary')
-        ->setTargetEntityTypeId('menu_link_content')
-        ->setTargetBundle(NULL)
-        ->setProvider('yse_cascades')
-        ->setDescription(t('This exclusive flag governs which menu link item loads in a nodeform.'))
-        ->setDisplayOptions('view', [
-          'label' => 'hidden',
-          'region' => 'hidden',
-          'type' => 'boolean',
-          'weight' => 0,
-        ])
-        ->setDisplayConfigurable('view', FALSE)
-        ->setDisplayOptions('form', [
-          'type' => 'boolean_checkbox',
-          'settings' => [
-            'display_label' => TRUE,
-          ],
-          'weight' => 3,
-        ])
-        ->setCardinality(1)
-        ->setDisplayConfigurable('form', TRUE);
-    }
-    return $this->primaryFieldDefinition;
+  public static function getPrimaryFieldDefinition() {
+    return BaseFieldDefinition::create('boolean')
+      ->setLabel(t('Primary'))
+      ->setName('primary')
+      ->setTargetEntityTypeId('menu_link_content')
+      ->setTargetBundle(NULL)
+      ->setProvider('yse_cascades')
+      ->setDescription(t('This exclusive flag governs which menu link item loads in a nodeform.'))
+      ->setDisplayOptions('view', [
+        'label' => 'hidden',
+        'region' => 'hidden',
+        'type' => 'boolean',
+        'weight' => 0,
+      ])
+      ->setDisplayConfigurable('view', FALSE)
+      ->setDisplayOptions('form', [
+        'type' => 'boolean_checkbox',
+        'settings' => [
+          'display_label' => TRUE,
+        ],
+        'weight' => 3,
+      ])
+      ->setCardinality(1)
+      ->setDisplayConfigurable('form', TRUE);
   }
 
 
@@ -191,7 +184,7 @@ class FieldUtils {
     $storage_definition = $this->entityFieldManager->getFieldStorageDefinitions('menu_link_content')['primary'];
 
     if (empty($storage_definition)) {
-      $storage_definition = getPrimaryFieldDefinition();
+      $storage_definition = self::getPrimaryFieldDefinition();
     }
 
     if ($schema->fieldExists('menu_link_content_data', 'primary')) {
@@ -247,7 +240,7 @@ class FieldUtils {
         //will drupal notice?
         $entity_type = $this->entityTypeManager->getDefinition($i);
         $fields = [];
-        $fields['primary'] = getPrimaryFieldDefinition();
+        $fields['primary'] = self::getPrimaryFieldDefinition();
       }
       return $fields;
     }

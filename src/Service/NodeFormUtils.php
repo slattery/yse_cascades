@@ -496,6 +496,7 @@ class NodeFormUtils {
     }
 
     if (isset($w)) {
+      $form['menu']['link']['extra'][$key]['widget'] += ['#attributes' => []];
       $w['#attributes']['data-drupal-selector'] = 'edit-menu-extra-' . $k;
       $w['#id'] = 'edit-menu-extra-' . $k;
     //  $w['#theme'] = 'field_multiple_value_form__node_yse_documentation_page_edit_form__menu_extra_' . $k;

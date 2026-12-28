@@ -13,6 +13,7 @@ use Drupal\menu_item_extras\Utility\Utility as ExtraUtils;
 use Drupal\menu_link_content\MenuLinkContentInterface;
 use Drupal\menu_link_content\Entity\MenuLinkContent as MenuLinkContentBase;
 use Drupal\system\Entity\Menu;
+use Drupal\yse_cascades\Service\FieldUtils;
 
 /**
  * Implements hook_help().
@@ -46,20 +47,10 @@ function yse_cascades_help($route_name, RouteMatchInterface $route_match) {
  */
 
 function yse_cascades_entity_base_field_info($entity_type) {
-  // every hook is being loaded with Drupal\Core\Entity\ContentEntityType
-  // I have no idea why
-
-  $c = get_class($entity_type);
-  $i = $entity_type->get('id');
-  if ($i == 'menu_link_content') {
-    if ($c == 'Drupal\Core\Entity\ContentEntityType') {
-      //will drupal notice?
-      $entity_type = \Drupal::service('entity_type.manager')->getDefinition($i);
-    }
-    $fields = [];
-    $fields['primary'] = \Drupal::service('yse_cascades.field_utils')->getPrimaryFieldDefinition();
-    return $fields;
+  if ($entity_type->id() === 'menu_link_content') {
+    return ['primary' => FieldUtils::getPrimaryFieldDefinition()];
   }
+  return [];
 }
 
 /**
