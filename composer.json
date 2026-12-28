@@ -1,6 +1,14 @@
 {
   "name": "slattery/yse_cascades",
-  "description": "Menu item extras fields as signals in a hierarchy for nav and data passthrough",
+  "description": "Lets fields on menu links act as signals in a hierarchy, for navigation, URL aliases and tokens.",
   "type": "drupal-custom-module",
-  "license": "GPL-2.0-or-later"
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=8.3",
+    "drupal/core": "^11.5",
+    "drupal/menu_entity_index": "^1.7",
+    "drupal/menu_item_extras": "^3.2",
+    "drupal/pathauto": "^1.13",
+    "drupal/token": "^1.15"
+  }
 }
