@@ -1,24 +1,31 @@
 <?php
 
 /**
+ * @file
+ * Install and update functions for the YSE Cascades module.
+ */
+
+use Drupal\yse_cascades\Service\FieldUtils;
+use Drupal\yse_cascades\Service\PrimaryLink;
+
+/**
  * Implements hook_install().
  */
-function yse_cascades_install() {
-  if (\Drupal::isConfigSyncing()) {
-    return;
-  }
-
-  if (\Drupal::moduleHandler()->moduleExists('menu_item_extras')) {
-    \Drupal::service('yse_cascades.field_utils')->installMenuLinkContentAddPrimaryField();
-    \Drupal::service('yse_cascades.field_utils')->updateMenuLinkContentAddPrimaryField();
+function yse_cascades_install($is_syncing) {
+  // Core has created the field by now.
+  if (!$is_syncing) {
+    \Drupal::service(PrimaryLink::class)->repair();
   }
 }
 
-
-function yse_cascades_update_8001() {
-  if (\Drupal::moduleHandler()->moduleExists('menu_item_extras')) {
-    \Drupal::messenger()->addMessage(t('no func yet for param %p', ['%p' => 'upup']));
-    \Drupal::service('yse_cascades.field_utils')->installMenuLinkContentAddPrimaryField();
-    \Drupal::service('yse_cascades.field_utils')->updateMenuLinkContentAddPrimaryField();
+/**
+ * Create the "primary" field of menu links, if it does not exist.
+ */
+function yse_cascades_update_9005() {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if ($manager->getFieldStorageDefinition('primary', 'menu_link_content')) {
+    return t('The field already exists.');
   }
+  $manager->installFieldStorageDefinition('primary', 'menu_link_content', 'yse_cascades', FieldUtils::getPrimaryFieldDefinition());
+  return t('Created the field.');
 }

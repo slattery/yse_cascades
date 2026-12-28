@@ -56,7 +56,7 @@ class InstallTest extends KernelTestBase {
     // One of the two links to the page is its primary link.
     $storage = \Drupal::entityTypeManager()->getStorage('menu_link_content');
     $this->assertSame('1', $storage->load(1)->get('primary')->value);
-    $this->assertSame('0', $storage->load(2)->get('primary')->value);
+    $this->assertEmpty($storage->load(2)->get('primary')->value);
 
     \Drupal::service('module_installer')->uninstall(['yse_cascades']);
 

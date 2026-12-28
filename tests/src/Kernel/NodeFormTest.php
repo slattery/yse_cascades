@@ -70,6 +70,7 @@ class NodeFormTest extends CascadesKernelTestBase {
     $this->assertSame('Link', $link->label());
     $this->assertSame('main', $link->bundle());
     $this->assertSame('short', $link->get('field_path_shortcode')->value);
+    $this->assertSame('1', $link->get('primary')->value);
 
     $this->sendForm('node/1/edit', [
       self::SHORTCODE => 'changed',
@@ -81,6 +82,19 @@ class NodeFormTest extends CascadesKernelTestBase {
 
     $this->sendForm('node/1/edit', ['menu[enabled]' => NULL]);
     $this->assertCount(0, \Drupal::entityTypeManager()->getStorage('menu_link_content')->loadMultiple());
+  }
+
+  /**
+   * Tests a link that core created together with a draft.
+   */
+  public function testDraftLink(): void {
+    $this->createLink($this->createPage('Page'), ['link' => ['uri' => 'internal:/node/1/latest']]);
+    $this->drupalGet('node/1/edit');
+    $this->assertTrue($this->getSession()->getPage()->findField('menu[enabled]')->isChecked());
+    $this->sendForm('node/1/edit', [self::SHORTCODE => 'short']);
+    $link = $this->onlyLink();
+    $this->assertSame('entity:node/1', $link->get('link')->uri);
+    $this->assertSame('short', $link->get('field_path_shortcode')->value);
   }
 
   /**

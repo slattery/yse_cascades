@@ -689,7 +689,7 @@ class NodeFormUtils {
       $query = \Drupal::entityQuery('menu_link_content');
 
       $query->accessCheck(TRUE)
-        ->condition('link.uri', 'entity:node/' . $node->id())
+        ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
         ->condition('menu_name', array_values($type_menus), 'IN')
         ->condition('primary', TRUE)
         ->sort('id', 'ASC')
@@ -702,7 +702,7 @@ class NodeFormUtils {
       if (!$id && in_array($menu_name, $type_menus)) {
         $query = \Drupal::entityQuery('menu_link_content')
           ->accessCheck(TRUE)
-          ->condition('link.uri', 'entity:node/' . $node->id())
+          ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
           ->condition('menu_name', $menu_name)
           ->sort('id', 'ASC')
           ->range(0, 1);
@@ -714,7 +714,7 @@ class NodeFormUtils {
       if (!$id && !empty($type_menus)) {
         $query = \Drupal::entityQuery('menu_link_content')
           ->accessCheck(TRUE)
-          ->condition('link.uri', 'entity:node/' . $node->id())
+          ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
           ->condition('menu_name', array_values($type_menus), 'IN')
           ->sort('id', 'ASC')
           ->range(0, 1);

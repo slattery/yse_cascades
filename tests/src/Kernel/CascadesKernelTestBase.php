@@ -93,10 +93,10 @@ abstract class CascadesKernelTestBase extends KernelTestBase {
   }
 
   /**
-   * Reads the stored value of the "primary" field.
+   * Tells whether a link is stored as primary.
    */
-  protected function primary(MenuLinkContentInterface $link): ?string {
-    return \Drupal::entityTypeManager()->getStorage('menu_link_content')
+  protected function isPrimary(MenuLinkContentInterface $link): bool {
+    return (bool) \Drupal::entityTypeManager()->getStorage('menu_link_content')
       ->loadUnchanged($link->id())->get('primary')->value;
   }
 
