@@ -48,7 +48,7 @@ class PrimaryLinkTest extends CascadesKernelTestBase {
 
     $this->reload($second)->set('primary', TRUE)->save();
     $this->assertPrimary([0, 1, 1], $links);
-    $this->assertEquals($second->id(), \Drupal::service('yse_cascades.nodeform_utils')->get_menu_link_defaults($page)['entity_id']);
+    $this->assertEquals($second->id(), \Drupal::service('yse_cascades.nodeform_utils')->getMenuLinkDefaults($page)['entity_id']);
 
     // Another save of a link that is not primary changes nothing.
     $this->reload($first)->set('title', 'Changed')->save();
@@ -120,7 +120,7 @@ class PrimaryLinkTest extends CascadesKernelTestBase {
     $current = [];
     foreach ([1, 2, 3] as $nid) {
       $page = \Drupal::entityTypeManager()->getStorage('node')->load($nid);
-      $current[] = \Drupal::service('yse_cascades.nodeform_utils')->get_menu_link_defaults($page)['entity_id'];
+      $current[] = \Drupal::service('yse_cascades.nodeform_utils')->getMenuLinkDefaults($page)['entity_id'];
     }
 
     \Drupal::moduleHandler()->loadInclude('yse_cascades', 'post_update.php');
@@ -130,7 +130,7 @@ class PrimaryLinkTest extends CascadesKernelTestBase {
     // The pages still use the same link.
     foreach ($current as $i => $id) {
       $page = \Drupal::entityTypeManager()->getStorage('node')->load($i + 1);
-      $this->assertSame($id, \Drupal::service('yse_cascades.nodeform_utils')->get_menu_link_defaults($page)['entity_id']);
+      $this->assertSame($id, \Drupal::service('yse_cascades.nodeform_utils')->getMenuLinkDefaults($page)['entity_id']);
     }
     $this->assertSame('Pages whose primary menu link was set: 0', (string) yse_cascades_post_update_single_primary());
   }

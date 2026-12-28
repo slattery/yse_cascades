@@ -2,252 +2,129 @@
 
 namespace Drupal\yse_cascades\Service;
 
-use Drupal\Core\Datetime\DateFormatter;
-use Drupal\Core\Entity\EntityFieldManager;
-use Drupal\Core\Entity\EntityFieldManagerInterface;
-use Drupal\Core\Entity\EntityInterface;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Entity\EntityRepository;
-use Drupal\Core\Entity\EntityRepositoryInterface;
-use Drupal\Core\Entity\Entity\EntityFormDisplay;
+use Drupal\Core\DependencyInjection\DependencySerializationTrait;
 use Drupal\Core\Entity\Display\EntityFormDisplayInterface;
+use Drupal\Core\Entity\EntityFieldManagerInterface;
+use Drupal\Core\Entity\EntityFormInterface;
+use Drupal\Core\Entity\EntityRepositoryInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
-use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Menu\MenuParentFormSelector;
 use Drupal\Core\Menu\MenuParentFormSelectorInterface;
 use Drupal\Core\Render\Element;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\TempStore\PrivateTempStoreFactory;
-use Drupal\node\Entity\Node;
-use Drupal\node\NodeInterface;
-use Drupal\node\NodeTypeInterface;
 use Drupal\menu_item_extras\Entity\MenuItemExtrasMenuLinkContent;
 use Drupal\menu_item_extras\Utility\Utility as ExtraUtils;
-use Drupal\menu_link_content\Entity\MenuLinkContent as MenuLinkContentBase;
 use Drupal\menu_link_content\MenuLinkContentInterface;
-use Drupal\system\Entity\Menu;
-use Drupal\system\MenuInterface;
+use Drupal\node\NodeInterface;
+use Drupal\node\NodeTypeInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
 
-use Drupal\Core\DependencyInjection\DependencySerializationTrait;
-
+/**
+ * Adds the fields of menu links to the node form.
+ *
+ * The fields come from the "nodeform" form display of the menu.
+ */
 class NodeFormUtils {
 
-   use DependencySerializationTrait;
-  /**
-   * The menu parent form selector.
-   *
-   * @var \Drupal\Core\Menu\MenuParentFormSelectorInterface
-   */
-  protected $menuParentFormSelector;
+  use DependencySerializationTrait;
+  use StringTranslationTrait;
+
+  public function __construct(
+    protected MenuParentFormSelectorInterface $menuParentFormSelector,
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected EntityFieldManagerInterface $entityFieldManager,
+    protected PrivateTempStoreFactory $privateTempStoreFactory,
+    protected EntityRepositoryInterface $entityRepository,
+    protected RequestStack $requestStack,
+    protected AccountInterface $currentUser,
+  ) {}
 
   /**
-   * The entity type manager.
+   * Replaces the fields when another parent link is chosen.
    *
-   * @var \Drupal\Core\Entity\EntityTypeManagerInterface
-   */
-  protected $entityTypeManager;
-
-  /**
-   * The entity field manager.
+   * @param array $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    *
-   * @var \Drupal\Core\Entity\EntityFieldManagerInterface
+   * @return array
+   *   The container with the fields of the chosen menu. It is empty if the menu
+   *   has none.
    */
-  protected $entityFieldManager;
-
-  /**
-   * The private tempstore factory.
-   *
-   * @var \Drupal\Core\TempStore\PrivateTempStoreFactory
-   */
-  protected $privateTempStoreFactory;
-
-  /**
-   * The Date formatter.
-   *
-   * @var \Drupal\Core\Datetime\DateFormatter
-   */
-  protected $dateFormatter;
-
-  /**
-   * The entity repository.
-   *
-   * @var \Drupal\Core\Entity\EntityRepositoryInterface
-   */
-  protected $entityRepository;
-
-
-  /**
-   * FieldUtils constructor.
-   *
-   * @param \Drupal\Core\Menu\MenuParentFormSelectorInterface $menu_parent_form_selector
-   *  Entity field manager.
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
-   *  Entity type manager.
-   * @param \Drupal\Core\Entity\EntityFieldManagerInterface $entity_field_manager
-   *  Private tempstore factory.
-   * @param \Drupal\Core\TempStore\PrivateTempStoreFactory $private_temp_store_factory
-   *  The date formatter
-   * @param \Drupal\Core\Datetime\DateFormatter $date_formatter
-   *  The entity repository
-   * @param  \Drupal\Core\Entity\EntityRepositoryInterface $entity_repository
-   */
-  public function __construct(MenuParentFormSelectorInterface $menu_parent_form_selector, EntityTypeManagerInterface $entity_type_manager, EntityFieldManagerInterface $entity_field_manager, PrivateTempStoreFactory $private_temp_store_factory, DateFormatter $date_formatter, EntityRepositoryInterface $entity_repository) {
-    $this->menuParentFormSelector = $menu_parent_form_selector;
-    $this->entityTypeManager = $entity_type_manager;
-    $this->entityFieldManager = $entity_field_manager;
-    $this->privateTempStoreFactory = $private_temp_store_factory;
-    $this->dateFormatter = $date_formatter;
-    $this->entityRepository = $entity_repository;
-  }
-
-  public function edit_menu_extra_refresh(array &$form, FormStateInterface &$form_state) {
-    //Triggered when we change menu parent in standard menu_link subform
-    if (empty($form_state->getTriggeringElement())) {
-      //is it necessary to run twice.. what is validating?
-      return;
+  public function editMenuExtraRefresh(array &$form, FormStateInterface $form_state): array {
+    $extra = &$form['menu']['link']['extra'];
+    foreach (Element::children($extra) as $key) {
+      unset($extra[$key]);
+    }
+    $values = $form_state->getValue('menu') ?? $form_state->getUserInput()['menu'] ?? [];
+    if (empty($values['menu_parent'])) {
+      return $extra;
     }
 
-    if (!empty($form_state->getUserInput()) && !empty($form_state->getUserInput()['form_id'])) {
-      $form_id = $form_state->getUserInput()['form_id'];
-    }
-    else {
-      //TDOD Exception.
-    }
-    //ajax should knows if a form got used or changed, by triggering element and values vs input
-    //getValues() brings the id and entity_id with it and seems to capture User Input as well
-    //
-
-    $menudata = $form_state->getValues()['menu'] ?? $form_state->getUserInput()['menu'] ?? [];
-    if (!empty($menudata['menu_parent'])) {
-      $bundle = $entity_type = $mlid = NULL;
-      $plugin = explode(':', $menudata['menu_parent']);
-      if (count($plugin) === 3) {
-        list($bundle, $entity_type, $mlid) = $plugin;
-      }
-      else {
-        $bundle = $plugin[0];
-        $entity_type = 'menu_link_content';
-      }
-      //is the new menu parent link extra?
-      $is_extra = ExtraUtils::checkBundleHasExtraFieldsThanEntity($entity_type, $bundle);
-      if ($is_extra) {
-        // we might be coming back from a menu with no extras so check and wrap if needed
-        self::_get_empty_extra_wrapper($form, $form_state);
-        $stored_mlc = $stored_bun = $chosen_mlc = NULL;
-
-        //We create a MenuItemExtrasMenuLinkContent object - it will carry field defintions
-        //to merge with the form display settings, organized by bundle or menu
-        //HARDCODED view mode of 'nodeform'
-        $fresh_mlc = self::_create_menulinkcontent_instance($form_state, $bundle);
-        $merge_display = EntityFormDisplay::load('menu_link_content.' . $bundle . '.nodeform');
-        if ($merge_display && ($merge_display instanceof EntityFormDisplay || $merge_display instanceof EntityFormDisplayInterface)) {
-          //Grab prior state for this menu bundle.  It is possible to skip around
-          //when choosing a parent.  If we find the same bundle was selected into,
-          //we can take the current form_state values into account.  If not, we need
-          //to see if they are stored in the tempstore.
-          $priorstate = self::_get_prior_state($form, $form_state);
-          if (!empty($priorstate) && !empty($priorstate[$bundle])) {
-            //check which data we want to use.
-            $d = $priorstate['last_menu_chosen'] == $bundle ? $menudata : $priorstate[$bundle];
-
-            foreach ($fresh_mlc->getFieldDefinitions() as $field_name => $field_def) {
-
-              $ajax_value = $d['extra'][$field_name][0]['value']
-                ?? $d['extra'][$field_name]['value']
-                ?? $d[$field_name][0]['value']
-                ?? $d[$field_name]['value']
-                ?? NULL;
-
-              if ($field_def instanceof BaseFieldDefinition) {
-                $form_state->setValue($field_name, $ajax_value);
-                $form_state->set(['menu', $field_name], $ajax_value);
-              }
-              elseif (str_starts_with($field_name, 'field_')) {
-                $form_state->setValue($field_name, $ajax_value);
-                $form_state->set(['menu', 'link', 'extra', $field_name], $ajax_value);
-              }
-            }
+    $menu_name = explode(':', $values['menu_parent'])[0];
+    $display = $this->getFormDisplay($menu_name);
+    if ($display && $this->hasExtras($menu_name)) {
+      $link = $this->createMenuLink($menu_name);
+      // Someone can choose several parents before saving. Use the current
+      // values if the last one was in the same menu, or else those from the
+      // last time that this menu was chosen.
+      $prior = $this->getTempState($form, $form_state);
+      if (!empty($prior[$menu_name])) {
+        $source = $prior['last_menu_chosen'] == $menu_name ? $values : $prior[$menu_name];
+        foreach ($link->getFieldDefinitions() as $field_name => $definition) {
+          if ($definition instanceof BaseFieldDefinition || str_starts_with($field_name, 'field_')) {
+            $form_state->setValue($field_name, $source['extra'][$field_name][0]['value']
+              ?? $source['extra'][$field_name]['value']
+              ?? $source[$field_name][0]['value']
+              ?? $source[$field_name]['value']
+              ?? NULL);
           }
-          //TODO check tempstore and populate vals from choices if possible.
-          //to accomplish this, we need to get from old mlc and get IF choices are valid...
-          $merge_display->buildForm($fresh_mlc, $form['menu']['link']['extra'], $form_state);
-
-          //$merge_components = $merge_display->getComponents();
-          foreach (Element::children($form['menu']['link']['extra']) as $key) {
-            if ($key != 'tempstore_key' && strpos($key, 'field_') !== 0 && strpos($key, 'view_mode') !== 0) {
-              unset($form['menu']['link']['extra'][$key]);
-            }
-            else {
-              //TODO see if processForm etc does what this function does.
-              self::_get_fauxprocessed_fieldwidget($form, $form_state, $form_id, $key);
-            }
-          }
-          $ts = self::_save_temp_state($form, $form_state, $bundle, $menudata);
-          //return the object that will replace the form via ajax DOM replacement
-          return $form['menu']['link']['extra'];
         }
       }
-      else {
-        //hmmm this becomes node bundle somewhere...
-        self::_save_temp_state($form, $form_state, $bundle, $menudata);
+      $this->buildExtras($display, $link, $extra, $form_state);
+      foreach (Element::children($extra) as $key) {
+        $this->processWidget($extra[$key], $form_state, $key);
       }
     }
-    // if we haven't returned a healthy subform, create and/or empty wrapper
-    self::_get_empty_extra_wrapper($form, $form_state);
-    return $form['menu']['link']['extra'];
+    $this->saveTempState($form, $form_state, $menu_name, $values);
+    return $extra;
   }
 
-  function form_node_form_alter(&$form, FormStateInterface $form_state, $form_id) {
-    // DIRECT COPY FROM menu_ui.module WITH OUR DEFAULTS REPLACEMENT
-    // Generate a list of possible parents (not including this link or descendants).
-    // @todo This must be handled in a #process handler.
-
-    if (\Drupal::request()->isXmlHttpRequest() && (empty($form_state->getTriggeringElement()))) {
-      //this might be a FAIL but I might not have to do all this before trigger pass.
+  /**
+   * Replaces the menu settings of the Menu UI module on the node form.
+   *
+   * They are the same, but use the primary link and have extra fields.
+   *
+   * @param array $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   * @param string $form_id
+   *   The ID of the form.
+   *
+   * @see \Drupal\menu_ui\Hook\MenuUiHooks::formNodeFormAlter()
+   */
+  public function formNodeFormAlter(array &$form, FormStateInterface $form_state, string $form_id): void {
+    $is_ajax = (bool) $this->requestStack->getCurrentRequest()?->isXmlHttpRequest();
+    if ($is_ajax && !$form_state->getTriggeringElement()) {
+      // The form is built again once it is known what was changed.
       return;
     }
 
-    $node = $form_state->getFormObject()->getEntity();
-    /** @var \Drupal\node\NodeTypeInterface $node_type */
-    $node_type = $node->type->entity;
-
-    if (\Drupal::request()->isXmlHttpRequest() !== TRUE) {
-      $marker = 'no_ajax';
-    }
-    //maybe this is the render phase.
-    elseif (!empty($form_state->getTriggeringElement())) {
-      $marker = 'ajax_w_trigger';
-    }
-
-    else {
-      //maybe this is the validate phase.
-      $marker = 'ajax_pre_trigger';
-    }
-
-    //find out which menus a node in this bundle can access
-    //this can't be empty unless a bundle posts an empty array under available_menus
-    $type_menus_ids = $node_type->getThirdPartySetting('menu_ui', 'available_menus', ['main']);
-    if (empty($type_menus_ids)) {
+    $node = $this->getNode($form_state);
+    $defaults = $node ? $this->getMenuLinkDefaults($node) : NULL;
+    if (!$node || !$defaults) {
       return;
     }
-
-
-    $defaults = self::get_menu_link_defaults($node);
-
-    /** @var \Drupal\system\MenuInterface[] $type_menus */
-    //$type_menus = MenuInterface::loadMultiple($type_menus_ids);
-    $type_menus = $this->entityTypeManager->getStorage('menu')->loadMultiple($type_menus_ids);
     $available_menus = [];
-    foreach ($type_menus as $menu) {
+    foreach ($this->entityTypeManager->getStorage('menu')->loadMultiple($this->getMenuNames($node)) as $menu) {
       $available_menus[$menu->id()] = $menu->label();
     }
-    if ($defaults['id']) {
-      $default = $defaults['menu_name'] . ':' . $defaults['parent'];
-    }
-    else {
-      $default = $node_type->getThirdPartySetting('menu_ui', 'parent', 'main:');
-    }
-    $parent_element = $this->menuParentFormSelector->parentSelectElement($default, $defaults['id'], $available_menus);
+    $parent = $defaults['id'] ? $defaults['menu_name'] . ':' . $defaults['parent'] : $this->getDefaultParent($node);
+    $parent_element = $this->menuParentFormSelector->parentSelectElement($parent, $defaults['id'], $available_menus);
     // If no possible parent menu items were found, there is nothing to display.
     if (empty($parent_element)) {
       return;
@@ -255,8 +132,8 @@ class NodeFormUtils {
 
     $form['menu'] = [
       '#type' => 'details',
-      '#title' => t('Menu settings'),
-      '#access' => \Drupal::currentUser()->hasPermission('administer menu'),
+      '#title' => $this->t('Menu settings'),
+      '#access' => $this->currentUser->hasPermission('administer menu'),
       '#open' => (bool) $defaults['id'],
       '#group' => 'advanced',
       '#attached' => [
@@ -265,10 +142,11 @@ class NodeFormUtils {
       '#tree' => TRUE,
       '#weight' => -2,
       '#attributes' => ['class' => ['menu-link-form']],
+      '#element_validate' => [[static::class, 'setDefaultTitle']],
     ];
     $form['menu']['enabled'] = [
       '#type' => 'checkbox',
-      '#title' => t('Provide a menu link'),
+      '#title' => $this->t('Provide a menu link'),
       '#default_value' => (int) (bool) $defaults['id'],
     ];
     $form['menu']['link'] = [
@@ -280,522 +158,344 @@ class NodeFormUtils {
         ],
       ],
     ];
-
-    // Populate the element with the link data.
+    $element = &$form['menu']['link'];
     foreach (['id', 'entity_id'] as $key) {
-      $form['menu']['link'][$key] = ['#type' => 'value', '#value' => $defaults[$key]];
+      $element[$key] = ['#type' => 'value', '#value' => $defaults[$key]];
     }
-
-    $form['menu']['link']['title'] = [
+    $element['title'] = [
       '#type' => 'textfield',
-      '#title' => t('Menu link title'),
+      '#title' => $this->t('Menu link title'),
       '#default_value' => $defaults['title'],
       '#maxlength' => $defaults['title_max_length'],
     ];
-
-    $form['menu']['link']['description'] = [
+    $element['description'] = [
       '#type' => 'textfield',
-      '#title' => t('Description'),
+      '#title' => $this->t('Description'),
       '#default_value' => $defaults['description'],
-      '#description' => t('Shown when hovering over the menu link.'),
+      '#description' => $this->t('Shown when hovering over the menu link.'),
       '#maxlength' => $defaults['description_max_length'],
     ];
-
-    $form['menu']['link']['menu_parent'] = $parent_element;
-    $form['menu']['link']['menu_parent']['#title'] = t('Parent link');
-    $form['menu']['link']['menu_parent']['#attributes']['class'][] = 'menu-parent-select';
-
-    $form['menu']['link']['weight'] = [
+    $element['menu_parent'] = $parent_element;
+    $element['menu_parent']['#title'] = $this->t('Parent link');
+    $element['menu_parent']['#attributes']['class'][] = 'menu-parent-select';
+    $element['menu_parent']['#ajax'] = [
+      'callback' => [$this, 'editMenuExtraRefresh'],
+      'event' => 'change',
+      'wrapper' => 'edit-menu-extra',
+      'method' => 'replace',
+    ];
+    $element['weight'] = [
       '#type' => 'number',
-      '#title' => t('Weight'),
+      '#title' => $this->t('Weight'),
       '#default_value' => $defaults['weight'],
-      '#description' => t('Menu links with lower weights are displayed before links with higher weights.'),
+      '#description' => $this->t('Menu links with lower weights are displayed before links with higher weights.'),
+    ];
+    $element['extra'] = [
+      '#attributes' => ['id' => 'edit-menu-extra'],
+      '#type' => 'container',
+      '#parents' => ['menu', 'extra'],
+      '#tree' => TRUE,
+    ];
+    $element['tempstore_key'] = [
+      '#attributes' => ['id' => 'tempstore_key'],
+      '#type' => 'hidden',
+      '#value' => $this->makeTempStoreKey($node, $form_state, $form_id),
     ];
 
-    // INSERING EXTRAS WRAPPER AND FORM
-    //could use a test here for extras
-    self::_create_extra_wrapper($form, $form_state, $form_id);
-    if ($link = self::_get_saved_menulinkcontent_instance($form_state)) {
-      foreach ($link->getFieldDefinitions() as $field_name => $field_def) {
-        if ($field_def instanceof BaseFieldDefinition) {
-          $form_state->setValue($field_name, $link->get($field_name)->value);
-          $form_state->set(['menu', $field_name], $link->get($field_name)->value);
-        }
-      }
-      //This seems redundant since we did this at the defaults stage.
-      $is_extra = ExtraUtils::checkBundleHasExtraFieldsThanEntity('menu_link_content', $link->getMenuName());
-      if ($is_extra) {
-        foreach ($link->getFieldDefinitions() as $field_name => $field_def) {
-          if (!($field_def instanceof BaseFieldDefinition)) {
-            if (str_starts_with($field_name, 'field_')) {
-              $form_state->setValue($field_name, $link->get($field_name)->value);
-              $form_state->set(['menu', 'link', 'extra', $field_name], $link->get($field_name)->value);
-            }
-          }
-        }
-      }
-      ///BUILDFORM
-      $form_display = EntityFormDisplay::load('menu_link_content.' . $link->getMenuName() . '.nodeform');
-      if ($form_display && ($form_display instanceof EntityFormDisplay || $form_display instanceof EntityFormDisplayInterface)) {
-
-        $form_display->buildForm($link, $form['menu']['link']['extra'], $form_state);
-
-        foreach (Element::children($form['menu']['link']['extra']) as $key) {
-          //only showing extras, custom fields and view mode
-          if ($key != 'tempstore_key' && strpos($key, 'field_') !== 0 && strpos($key, 'view_mode') !== 0) {
-            unset($form['menu']['link']['extra'][$key]);
-          }
-
-          //#states and invisibilty would go here
-
-        }
-        //HOPING THIS MEANS I DON'T NEED TO REPRO SUBMIT AND SAVE
-        foreach (array_keys($form['actions']) as $action) {
-          if ($action != 'preview' && isset($form['actions'][$action]['#type']) && $form['actions'][$action]['#type'] === 'submit') {
-            $form['actions'][$action]['#submit'][] = [$this, '_save_menu_link_fields'];
-          }
-        }
-      }
-      else {
-        //TDOD Exception.
-      }
-
-      //do tempstore on initial so we keep loaded vals if parent is changed within same menu.
-      //might move this up top in yse_casades_...alter
-      if (\Drupal::request()->isXmlHttpRequest() !== TRUE) {
-        $nodeformuuid = self::_get_tempstore_key($form, $form_state);
-        $initbundle = $link->toArray()['bundle'][0]['target_id'] ?? NULL;
-        self::_save_temp_state($form, $form_state, $initbundle, $link->toArray());
-
-
-      }
-      else {
-        //ajax
+    $link = $this->getMenuLink($defaults);
+    $has_extras = $this->hasExtras($link->getMenuName());
+    foreach ($link->getFieldDefinitions() as $field_name => $definition) {
+      if ($definition instanceof BaseFieldDefinition || ($has_extras && str_starts_with($field_name, 'field_'))) {
+        $form_state->setValue($field_name, $link->get($field_name)->value);
       }
     }
-    else {
-      //allow menu_ui to take over?
-      //$form['#entity_builders'][] = 'menu_ui_node_builder';
-      //$form['#entity_builders'][] = 'menu_ui_form_node_type_form_builder';
-      //$form['actions'][$action]['#submit'][] = 'menu_ui_form_node_form_submit';
-      //We add an submit action when ajax is used above.
+    if ($display = $this->getFormDisplay($link->getMenuName())) {
+      $this->buildExtras($display, $link, $element['extra'], $form_state);
     }
-    // END ExTRAS
+    // Always add this: another menu, with fields, can be chosen later.
+    foreach (Element::children($form['actions']) as $action) {
+      if ($action !== 'preview' && ($form['actions'][$action]['#type'] ?? '') === 'submit') {
+        $form['actions'][$action]['#submit'][] = [$this, 'saveMenuLinkFields'];
+      }
+    }
+    if (!$is_ajax) {
+      // Keep the stored values, in case someone chooses another menu and then
+      // comes back to this one.
+      $this->saveTempState($form, $form_state, $link->getMenuName(), $link->toArray());
+    }
   }
 
   /**
-   * @throws \Drupal\Core\Entity\EntityStorageException
+   * Element validation: gives a menu link without a title that of the page.
+   *
+   * Core does this too, but only after Menu Item Extras has saved the link. It
+   * then has the wrong type, and loses its extra fields.
    */
-  public function _save_menu_link_fields(array $form, FormStateInterface $form_state, $form_id = NULL) {
-    //check if link enabled toggle was set to 'off'
-    $menu_above = $form_state->getValue('menu');
-    if (empty($menu_above['enabled'])) {
-      return;
-    }
-
-    // Entity builders run twice, once during validation and again during
-    // submission, so we only run this code after validation has been performed.
-    if (!$form_state->isValueEmpty('menu') && $form_state->getTemporaryValue('entity_validated')) {
-
-      // Don't create a menu link if the node is not being saved.
-      $triggering_element = $form_state->getTriggeringElement();
-      if (!$triggering_element || !isset($triggering_element['#submit']) || !in_array('::save', $triggering_element['#submit'])) {
-        return;
-      }
-
-      if ($link = self::_get_saved_menulinkcontent_instance($form_state)) {
-        if ($link && $link->getUrlObject()->getRouteName()) {
-          $form_display = EntityFormDisplay::load('menu_link_content.' . $link->getMenuName() . '.nodeform');
-          //Do not process if parent_menu is not handled by menu_item_extras
-          //Do we need more of a test here?
-          //WAIT - WHY DO I NEED TO GO BACK AND GET INSTANCE IF THE DATA IS HERE?  DOES EXTRACT DO THAT?
-          //SHOULD I JUST SAVE EXTRAS AND WAIT FOR MENU_UI TO SAVE OR DELETE FIRST?
-          //DO THE not base fields here?
-          if ($form_display && ($form_display instanceof EntityFormDisplay || $form_display instanceof EntityFormDisplayInterface)) {
-            $form_display->extractFormValues($link, $form['menu']['link']['extra'], $form_state);
-            $link->save();
-            self::_delete_temp_state($form, $form_state, $form_id);
-          }
-        }
-      }
+  public static function setDefaultTitle(array &$element, FormStateInterface $form_state): void {
+    $menu = $form_state->getValue('menu');
+    if (!empty($menu['enabled']) && trim($menu['title'] ?? '', " \n\r\t\v\0") === '') {
+      $form_state->setValue(['menu', 'title'], $form_state->getValue(['title', 0, 'value']) ?? '');
     }
   }
-
-
-
-
-
-
-  function _create_extra_wrapper(array &$form, FormStateInterface &$form_state, $form_id) {
-    //add extras container for ajax support
-    if (isset($form['menu']['link']['menu_parent']) && empty($form['menu']['link']['extra'])) {
-      $element =& $form['menu']['link'];
-      $element['extra'] = [
-        '#attributes' => ['id' => 'edit-menu-extra'],
-        '#type' => 'container',
-        '#parents' => ['menu', 'extra'],
-        '#tree' => '1',
-      ];
-
-      if (empty($form['menu']['link']['tempstore_key'])) {
-        $element['tempstore_key'] = array(
-          '#attributes' => ['id' => 'tempstore_key'],
-          '#type' => 'hidden',
-          '#value' => self::_make_tempstore_key($form, $form_state, $form_id),
-        );
-      }
-    }
-    //define ajax support trigger and target
-    if (isset($form['menu']['link']['menu_parent']) && empty($form['menu']['link']['menu_parent']['#ajax'])) {
-     $element =& $form['menu']['link']['menu_parent'];
-      $element['#ajax'] = [
-       'callback' => [$this, 'edit_menu_extra_refresh'],
-     'event' => 'change',
-        'wrapper' => 'edit-menu-extra',
-        'method' => 'replace',
-      ];
-    }
-    // editing referenced form so no return necessary
-  }
-
-  function _get_empty_extra_wrapper(array &$form, FormStateInterface &$form_state, $form_id = NULL) {
-    if (empty($form['menu']['link']['menu_parent']['#ajax'])) {
-      //returning null is information for caller
-      return;
-    }
-    if (empty($form['menu']['link']['extra'])) {
-      //returning null is information for caller
-      return;
-    }
-    //if we have the container, empty everything but tempstore key
-    //shouldn't we just smash?
-    if (!empty($form['menu']['link']['extra'])) {
-      foreach (Element::children($form['menu']['link']['extra']) as $key) {
-        if ($key != 'tempstore_key') {
-          unset($form['menu']['link']['extra'][$key]);
-        }
-      }
-    }
-    //editing referenced form so no return necessary if form is sound
-  }
-
-  function _get_fauxprocessed_fieldwidget(array &$form, FormStateInterface &$form_state, $form_id, $key) {
-    // We need to reproduce some of the processForm magic here.
-    // Right now we are assuming null multiples, card and max_delta of 0 if any.
-    $w = NULL;
-    $k = str_replace('_', '-', $key);
-    if (!empty($form['menu']['link']['extra'][$key]['widget']['value'])) {
-      $w =& $form['menu']['link']['extra'][$key]['widget'];
-      $c = 'edit-menu-extra-' . $k . '-value';
-      $n = 'menu[extra][' . $key . '][value]';
-    }
-    elseif (!empty($form['menu']['link']['extra'][$key]['widget']['0']['value'])) {
-      $w =& $form['menu']['link']['extra'][$key]['widget']['0'];
-      $c = 'edit-menu-extra-' . $k . '-0-value';
-      $n = 'menu[extra][' . $key . '][0][value]';
-    }
-
-    if (isset($w)) {
-      $form['menu']['link']['extra'][$key]['widget'] += ['#attributes' => []];
-      $w['#attributes']['data-drupal-selector'] = 'edit-menu-extra-' . $k;
-      $w['#id'] = 'edit-menu-extra-' . $k;
-    //  $w['#theme'] = 'field_multiple_value_form__node_yse_documentation_page_edit_form__menu_extra_' . $k;
-      $w['value']['#id'] = $c;
-      $w['value']['#name'] = $c;
-      $w['value']['#attributes']['id'] = $c;
-      $w['value']['#attributes']['data-drupal-selector'] = $c;
-      $w['value']['#attributes']['name'] = $n;
-      $w['value']['#description'] = $w['#description'];
-      $w['value']['#description_display'] = 'after';
-
-      if ($w['value']['#type'] == 'checkbox') {
-        //if we uncouple the checkbox label from the field label, show it
-        //if (isset($w['#title']) && isset($w['value']['#title']) && ($w['#title'] != $w['value']['#title'])) {
-        //  $w['value']['#field_prefix'] = $w['#title'];
-        //}
-      }
-      if (empty($w['#field_name'])) {
-        $w['#field_name'] = $key;
-      }
-    }
-
-    //#states and invisibilty would go here
-
-    $swapin = TRUE;
-    if (isset($swapin)) {
-      //use the form_state that we built above, its flattened.
-      switch ($w['value']['#type']) {
-        case 'checkbox':
-          $v = $form_state->getValue($key) ?? NULL;
-          $w['value']['#checked'] = $v ?? FALSE;
-          $w['value']['#default_value'] = $v ?? FALSE;
-          $w['value']['#value'] = $v ?? FALSE;
-          break;
-        case "select":
-          $v = $form_state->getValue($key) ?? NULL;
-          $o = ($v && isset($w['value']['#options'][$v])) ? $v : NULL;
-          $w['value']['#default_value'] = $o;
-          $w['value']['#value'] = $o;
-          break;
-        case "textfield":
-          $v = $form_state->getValue($key) ?? NULL;
-          $w['value']['#default_value'] = $v;
-          $w['value']['#value'] = $v;
-          break;
-      }
-    }
-    // editing referenced form so no return necessary
-  }
-
-  function _get_saved_menulinkcontent_instance(FormStateInterface $form_state) {
-    $node = $form_state->getFormObject()->getEntity();
-    $defaults = self::get_menu_link_defaults($node);
-    //comes through with 0 might be considered isset.
-    if (!empty($defaults['entity_id'])) {
-      return MenuItemExtrasMenuLinkContent::load($defaults['entity_id']);
-    }
-    return MenuItemExtrasMenuLinkContent::create($defaults);
-  }
-
-  function _create_menulinkcontent_instance(FormStateInterface $form_state, $bundle = NULL) {
-
-    $defaults = [];
-    if (isset($bundle)) {
-      $field_definitions = $this->entityFieldManager->getFieldDefinitions('menu_link_content', $bundle);
-      $max_length = $field_definitions['title']->getSetting('max_length');
-      $description_max_length = $field_definitions['description']->getSetting('max_length');
-      $defaults = [
-        'entity_id' => 0,
-        'id' => '',
-        'title' => '',
-        'title_max_length' => $max_length,
-        'description' => '',
-        'description_max_length' => $description_max_length,
-        'menu_name' => $bundle,
-        'parent' => '',
-        'weight' => 0,
-      ];
-
-      foreach ($field_definitions as $field_name => $field_def) {
-        if (!($field_def instanceof BaseFieldDefinition)) {
-          if (str_starts_with($field_name, 'field_')) {
-            $defaults[$field_name] = '';
-          }
-        }
-      }
-    }
-    else {
-      $node = $form_state->getFormObject()->getEntity();
-      $defaults = self::get_menu_link_defaults($node);
-    }
-    return MenuItemExtrasMenuLinkContent::create($defaults);
-  }
-
-  //tempstore management
-  //not perfect, unsaved might clash if same person has two of the same form open...
-  function _get_prior_state(array $form, FormStateInterface $form_state, $menuformuuid = NULL) {
-    $tempstore = $this->privateTempStoreFactory->get('yse_menu_item_extras');
-    $nodeformuuid = self::_get_tempstore_key($form, $form_state);
-    $tempobj = $tempstore->get('previous_extra_menudata_' . $nodeformuuid);
-    return isset($menuformuuid) ? $tempobj[$menuformuuid] : $tempobj;
-  }
-
-  //assuming here we save one subform snap at a time via $menuformuuid, not a larger retrieval/rewrite
-  function _save_temp_state(array $form, FormStateInterface $form_state, $bundle, $object = NULL) {
-    //TODO: create real exception for missing $menuformuuid
-    //inelegant way to break having the same token for every node add in a session.
-    $tempstore = $this->privateTempStoreFactory->get('yse_menu_item_extras');
-    $nodeformuuid = self::_get_tempstore_key($form, $form_state);
-    $tempobj = $tempstore->get('previous_extra_menudata_' . $nodeformuuid) ?? [];
-    $temparr = $object ?? $form_state->getValues()['menu'] ?? [];
-    //flatten from form to simple array
-    //NOPE
-    //$temparr = self::_unnest_link_content($temparr);
-    $tempobj['last_menu_chosen'] = $bundle ?? $temparr['bundle'] ?? NULL;
-    $tempobj[$bundle] = $temparr;
-    $tempstore->set('previous_extra_menudata_' . $nodeformuuid, $tempobj);
-    return $tempobj;
-  }
-
-  function _delete_temp_state(array $form, FormStateInterface $form_state, $form_id = NULL) {
-    $tempstore = $this->privateTempStoreFactory->get('yse_menu_item_extras');
-    $nodeformuuid = self::_get_tempstore_key($form, $form_state);
-    $tempstore->delete('previous_extra_menudata_' . $nodeformuuid);
-  }
-
-  function _make_tempstore_key(array $form, FormStateInterface $form_state, $form_id = NULL) {
-    //match for page_form or _edit_form in name, then choose entity id or timestamp.
-    if (!empty($form_state->getUserInput()) && !empty($form_state->getUserInput()['menu'])) {
-      $menudata = $form_state->getUserInput()['menu'];
-      $tempkey = $menudata['tempstore_key'];
-    }
-    elseif (str_ends_with($form_id, 'edit_form')) {
-      $tempkey = $form_id . '-' . $form_state->getformObject()->getEntity()->id();
-    }
-    else {
-      //add form gets created stamp in case multiples are being made at the same time
-      $tempkey = $form_id . '-' . $this->dateFormatter->format($form_state->getFormObject()->getEntity()->getCreatedTime(), 'custom', 'U');
-    }
-    return $tempkey;
-  }
-
-  function _get_tempstore_key(array $form, FormStateInterface $form_state, $form_id = NULL) {
-    if (!empty($form_state->getUserInput()) && !empty($form_state->getUserInput()['menu'])) {
-      $menudata = $form_state->getUserInput()['menu'];
-      $tempkey = $menudata['tempstore_key'];
-      return $tempkey;
-    }
-    elseif (!empty($form['menu']['link']['tempstore_key']['#value'])) {
-      $tempkey = $form['menu']['link']['tempstore_key']['#value'];
-      return $tempkey;
-    }
-    //TDOD Exception.
-  }
-
-
 
   /**
-   * Returns the definition for a menu link for the given node.
+   * Submit handler: saves the extra fields.
+   *
+   * It runs after the handlers that save the node and its menu link.
+   *
+   * @param array $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   */
+  public function saveMenuLinkFields(array $form, FormStateInterface $form_state): void {
+    // Do nothing if the link is being removed, or the node is not being saved.
+    if (empty($form_state->getValue(['menu', 'enabled']))
+      || !$form_state->getTemporaryValue('entity_validated')
+      || !in_array('::save', $form_state->getTriggeringElement()['#submit'] ?? [], TRUE)
+    ) {
+      return;
+    }
+    $node = $this->getNode($form_state);
+    $defaults = $node ? $this->getMenuLinkDefaults($node) : NULL;
+    $link = $defaults ? $this->getMenuLink($defaults) : NULL;
+    if (!$link || $link->isNew()) {
+      return;
+    }
+    if ($display = $this->getFormDisplay($link->getMenuName())) {
+      $display->extractFormValues($link, $form['menu']['link']['extra'], $form_state);
+      $link->save();
+      $this->getTempStore()->delete($this->getTempStoreName($form, $form_state));
+    }
+  }
+
+  /**
+   * Gets the values of the menu link that represents a node.
+   *
+   * This is the primary link. If there is none, it is the first link in the
+   * default menu of the content type, or else in its other menus.
    *
    * @param \Drupal\node\NodeInterface $node
-   * The node entity.
+   *   The node.
    *
-   * @return array
-   * An array that contains default values for the menu link form.
+   * @return array|null
+   *   The values for the menu link form, with an empty ID if the node has no
+   *   link. NULL if nodes of this type can't be in a menu.
    */
-
-  function get_menu_link_defaults(NodeInterface $node) {
-    // Prepare the definition for the edit form.
-    /** @var \Drupal\node\NodeTypeInterface $node_type */
-    $node_type = $node->type->entity;
-    $menu_name = strtok($node_type->getThirdPartySetting('menu_ui', 'parent', 'main:'), ':');
-    $defaults = FALSE;
-    $type_menus = NULL;
-
-    if ($node->id() || $node->isNew()) {
-      // Give priority to the default menu
-      $type_menus = $node_type->getThirdPartySetting('menu_ui', 'available_menus', ['main']);
-      // If there are no menus available to this node type, exit.
-      // Would be cool to break this out and check menus for Extras here
-      if (empty(array_values($type_menus))) {
-        return;
-      }
+  public function getMenuLinkDefaults(NodeInterface $node): ?array {
+    $menus = $this->getMenuNames($node);
+    if (!$menus) {
+      return NULL;
     }
+    $default_menu = strtok($this->getDefaultParent($node), ':') ?: reset($menus);
+    $link = $node->id() ? $this->findMenuLink($node, $menus, $default_menu) : NULL;
+    $definitions = $link
+      ? $link->getFieldDefinitions()
+      : $this->entityFieldManager->getFieldDefinitions('menu_link_content', in_array('main', $menus) ? 'main' : reset($menus));
 
-
-    if ($node->id()) {
-      $id = FALSE;
-      // First check for extras rendernodes/homenodes
-      $query = \Drupal::entityQuery('menu_link_content');
-
-      $query->accessCheck(TRUE)
-        ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
-        ->condition('menu_name', array_values($type_menus), 'IN')
-        ->condition('primary', TRUE)
-        ->sort('id', 'ASC')
-        ->range(0, 1);
-      $result = $query->execute();
-
-      $id = (!empty($result)) ? reset($result) : FALSE;
-
-      //then check main first, to keep with original menu_ui logic
-      if (!$id && in_array($menu_name, $type_menus)) {
-        $query = \Drupal::entityQuery('menu_link_content')
-          ->accessCheck(TRUE)
-          ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
-          ->condition('menu_name', $menu_name)
-          ->sort('id', 'ASC')
-          ->range(0, 1);
-        $result = $query->execute();
-
-        $id = (!empty($result)) ? reset($result) : FALSE;
-      }
-      // Check all allowed menus if a link does not exist in the default menu.
-      if (!$id && !empty($type_menus)) {
-        $query = \Drupal::entityQuery('menu_link_content')
-          ->accessCheck(TRUE)
-          ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
-          ->condition('menu_name', array_values($type_menus), 'IN')
-          ->sort('id', 'ASC')
-          ->range(0, 1);
-        $result = $query->execute();
-
-        $id = (!empty($result)) ? reset($result) : FALSE;
-      }
-
-      //not sure if I should use MenuItemExtrasMenuLinkContent here and embellish.
-      //going to try without, since we only have these on enabled menus
-
-      if ($id) {
-        $menu_link = MenuItemExtrasMenuLinkContent::load($id);
-        /// was using MenuLinkContentBase,
-        /// but MenuItemExtrasMenuLinkContent seems to handle vanilla objs well.
-
-        ///removing extra lookups for a sec,
-        /// $is_extra = ExtraUtils::checkBundleHasExtraFieldsThanEntity('menu_link_content', $menu_link->getMenuName());
-        /// if ($is_extra) {
-        ///  $menu_link = MenuItemExtrasMenuLinkContent::load($id);
-        ///}
-
-
-        /// BUT DO WE STILL NEED VIEWMODE HERE?
-        /// SHOULD PASS THROUGH TO DEFAULT IF NO nodeform if setting is OK.
-        /// this is for backend not nodeform display so nah...
-
-        $menu_link = $this->entityRepository->getTranslationFromContext($menu_link);
-        $menu_link_fielddefs = $menu_link->getFieldDefinitions();
-
-        $defaults = [
-          'entity_id' => $menu_link->id(),
-          'id' => $menu_link->getPluginId(),
-          'title' => $menu_link->getTitle(),
-          'title_max_length' => $menu_link_fielddefs['title']->getSetting('max_length'),
-          'description' => $menu_link->getDescription(),
-          'description_max_length' => $menu_link_fielddefs['description']->getSetting('max_length'),
-          'menu_name' => $menu_link->getMenuName(),
-          'parent' => $menu_link->getParentId(),
-          'weight' => $menu_link->getWeight(),
-        ];
-
-        /// if ($is_extra) {
-        foreach ($menu_link_fielddefs as $field_name => $field_def) {
-          if (!($field_def instanceof BaseFieldDefinition)) {
-            if (str_starts_with($field_name, 'field_')) {
-              $defaults[$field_name] = $menu_link->get($field_name)->value;
-            }
-          }
-        }
-        ///extras }
-      }
-    }
-
-    if (!$defaults) {
-      // Get the default max_length of a menu link title from the base field
-      // definition.
-      $blank_bundle = in_array('main', $type_menus) ? 'main' : array_shift($type_menus);
-      $field_definitions = $this->entityFieldManager->getFieldDefinitions('menu_link_content', $blank_bundle);
-      $max_length = $field_definitions['title']->getSetting('max_length');
-      $description_max_length = $field_definitions['description']->getSetting('max_length');
-      $defaults = [
-        'entity_id' => 0,
-        'id' => '',
-        'title' => '',
-        'title_max_length' => $max_length,
-        'description' => '',
-        'description_max_length' => $description_max_length,
-        'menu_name' => $menu_name,
-        'parent' => '',
-        'weight' => 0,
-      ];
-
-      foreach ($field_definitions as $field_name => $field_def) {
-        if (!($field_def instanceof BaseFieldDefinition)) {
-          if (str_starts_with($field_name, 'field_')) {
-            $defaults[$field_name] = '';
-          }
-        }
+    $defaults = [
+      'entity_id' => $link ? $link->id() : 0,
+      'id' => $link ? $link->getPluginId() : '',
+      'title' => $link ? $link->getTitle() : '',
+      'title_max_length' => $definitions['title']->getSetting('max_length'),
+      'description' => $link ? $link->getDescription() : '',
+      'description_max_length' => $definitions['description']->getSetting('max_length'),
+      'menu_name' => $link ? $link->getMenuName() : $default_menu,
+      'parent' => $link ? $link->getParentId() : '',
+      'weight' => $link ? $link->getWeight() : 0,
+    ];
+    foreach ($definitions as $field_name => $definition) {
+      if (!$definition instanceof BaseFieldDefinition && str_starts_with($field_name, 'field_')) {
+        $defaults[$field_name] = $link ? $link->get($field_name)->value : '';
       }
     }
     return $defaults;
   }
+
+  /**
+   * Finds the menu link that represents a node.
+   */
+  protected function findMenuLink(NodeInterface $node, array $menus, string $default_menu): ?MenuLinkContentInterface {
+    $storage = $this->entityTypeManager->getStorage('menu_link_content');
+    $query = fn(array $in_menus) => $storage->getQuery()
+      ->accessCheck()
+      ->condition('link.uri', PrimaryLink::getUris($node->id()), 'IN')
+      ->condition('menu_name', $in_menus, 'IN')
+      ->sort('id')
+      ->range(0, 1);
+
+    $ids = $query($menus)->condition('primary', 1)->execute();
+    // Without a primary link, do the same as the Menu UI module.
+    if (!$ids && in_array($default_menu, $menus)) {
+      $ids = $query([$default_menu])->execute();
+    }
+    $ids = $ids ?: $query($menus)->execute();
+    $link = $ids ? $storage->load(reset($ids)) : NULL;
+    return $link ? $this->entityRepository->getTranslationFromContext($link) : NULL;
+  }
+
+  /**
+   * Gets the node that a form is for.
+   */
+  protected function getNode(FormStateInterface $form_state): ?NodeInterface {
+    $form_object = $form_state->getFormObject();
+    $node = $form_object instanceof EntityFormInterface ? $form_object->getEntity() : NULL;
+    return $node instanceof NodeInterface ? $node : NULL;
+  }
+
+  /**
+   * Gets the names of the menus in which a node can be placed.
+   */
+  protected function getMenuNames(NodeInterface $node): array {
+    return array_values($this->getMenuSetting($node, 'available_menus', ['main']));
+  }
+
+  /**
+   * Gets the default parent for new links, such as "main:".
+   */
+  protected function getDefaultParent(NodeInterface $node): string {
+    return $this->getMenuSetting($node, 'parent', 'main:');
+  }
+
+  /**
+   * Gets a setting that the Menu UI module stores with the content type.
+   */
+  protected function getMenuSetting(NodeInterface $node, string $name, mixed $default): mixed {
+    $type = $this->entityTypeManager->getStorage('node_type')->load($node->bundle());
+    return $type instanceof NodeTypeInterface ? $type->getThirdPartySetting('menu_ui', $name, $default) : $default;
+  }
+
+  /**
+   * Tells whether a menu has extra fields.
+   */
+  protected function hasExtras(string $menu_name): bool {
+    return ExtraUtils::checkBundleHasExtraFieldsThanEntity('menu_link_content', $menu_name);
+  }
+
+  /**
+   * Loads the form display with the fields for the node form.
+   */
+  protected function getFormDisplay(string $menu_name): ?EntityFormDisplayInterface {
+    return $this->entityTypeManager->getStorage('entity_form_display')->load("menu_link_content.$menu_name.nodeform");
+  }
+
+  /**
+   * Loads the menu link for a set of values, or creates it without saving.
+   */
+  protected function getMenuLink(array $defaults): MenuLinkContentInterface {
+    $link = $defaults['entity_id'] ? $this->entityTypeManager->getStorage('menu_link_content')->load($defaults['entity_id']) : NULL;
+    return $link ?? MenuItemExtrasMenuLinkContent::create($defaults);
+  }
+
+  /**
+   * Creates an empty menu link in a menu, without saving it.
+   */
+  protected function createMenuLink(string $menu_name): MenuLinkContentInterface {
+    return MenuItemExtrasMenuLinkContent::create(['menu_name' => $menu_name]);
+  }
+
+  /**
+   * Adds the extra fields and the view mode to their container.
+   */
+  protected function buildExtras(EntityFormDisplayInterface $display, MenuLinkContentInterface $link, array &$extra, FormStateInterface $form_state): void {
+    $display->buildForm($link, $extra, $form_state);
+    // The other fields are already on the form.
+    foreach (Element::children($extra) as $key) {
+      if (!str_starts_with($key, 'field_') && !str_starts_with($key, 'view_mode')) {
+        unset($extra[$key]);
+      }
+    }
+  }
+
+  /**
+   * Does what the form builder would do for a field that is added with AJAX.
+   *
+   * This supports widgets for one value, with an element named "value".
+   */
+  protected function processWidget(array &$element, FormStateInterface $form_state, string $key): void {
+    $dashed = str_replace('_', '-', $key);
+    if (!empty($element['widget']['value'])) {
+      $widget = &$element['widget'];
+      $id = "edit-menu-extra-$dashed-value";
+      $name = "menu[extra][$key][value]";
+    }
+    elseif (!empty($element['widget'][0]['value'])) {
+      $widget = &$element['widget'][0];
+      $id = "edit-menu-extra-$dashed-0-value";
+      $name = "menu[extra][$key][0][value]";
+    }
+    else {
+      return;
+    }
+    $element['widget'] += ['#attributes' => []];
+    $widget['#attributes']['data-drupal-selector'] = "edit-menu-extra-$dashed";
+    $widget['#id'] = "edit-menu-extra-$dashed";
+    $widget['#field_name'] ??= $key;
+
+    $input = &$widget['value'];
+    $input['#id'] = $id;
+    $input['#name'] = $id;
+    $input['#attributes']['id'] = $id;
+    $input['#attributes']['data-drupal-selector'] = $id;
+    $input['#attributes']['name'] = $name;
+    $input['#description'] = $widget['#description'] ?? NULL;
+    $input['#description_display'] = 'after';
+
+    $value = $form_state->getValue($key);
+    switch ($input['#type']) {
+      case 'checkbox':
+        $input['#checked'] = $input['#default_value'] = $input['#value'] = $value ?? FALSE;
+        break;
+
+      case 'select':
+        $input['#default_value'] = $input['#value'] = $value && isset($input['#options'][$value]) ? $value : NULL;
+        break;
+
+      case 'textfield':
+        $input['#default_value'] = $input['#value'] = $value;
+        break;
+    }
+  }
+
+  /**
+   * Gets the store with the values of forms that have not been saved yet.
+   */
+  protected function getTempStore() {
+    return $this->privateTempStoreFactory->get('yse_menu_item_extras');
+  }
+
+  /**
+   * Gets the name under which the values of a form are stored.
+   */
+  protected function getTempStoreName(array $form, FormStateInterface $form_state): string {
+    $key = $form_state->getUserInput()['menu']['tempstore_key'] ?? $form['menu']['link']['tempstore_key']['#value'] ?? '';
+    return 'previous_extra_menudata_' . $key;
+  }
+
+  /**
+   * Gets the values from the parents that were chosen before, for each menu.
+   */
+  protected function getTempState(array $form, FormStateInterface $form_state): array {
+    return $this->getTempStore()->get($this->getTempStoreName($form, $form_state)) ?? [];
+  }
+
+  /**
+   * Stores the values for one menu.
+   */
+  protected function saveTempState(array $form, FormStateInterface $form_state, string $menu_name, array $values): void {
+    $state = $this->getTempState($form, $form_state);
+    $state['last_menu_chosen'] = $menu_name;
+    $state[$menu_name] = $values;
+    $this->getTempStore()->set($this->getTempStoreName($form, $form_state), $state);
+  }
+
+  /**
+   * Makes a key that tells the forms of one user apart.
+   */
+  protected function makeTempStoreKey(NodeInterface $node, FormStateInterface $form_state, string $form_id): string {
+    // New nodes have no ID, so use the time at which the form was opened.
+    return $form_state->getUserInput()['menu']['tempstore_key']
+      ?? $form_id . '-' . (str_ends_with($form_id, 'edit_form') ? $node->id() : $node->getCreatedTime());
+  }
+
 }

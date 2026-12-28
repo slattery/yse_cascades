@@ -1,53 +1,23 @@
 <?php
 
-use Drupal\Core\Entity\ContentEntityForm;
-use Drupal\Core\Entity\EntityInterface;
-use Drupal\Core\Field\BaseFieldDefinition;
+/**
+ * @file
+ * Hook implementations for the YSE Cascades module.
+ */
+
+use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Template\Attribute;
-use Drupal\node\NodeInterface;
-use Drupal\node\NodeTypeInterface;
-use Drupal\menu_item_extras\Entity\MenuItemExtrasMenuLinkContent;
-use Drupal\menu_item_extras\Utility\Utility as ExtraUtils;
 use Drupal\menu_link_content\MenuLinkContentInterface;
-use Drupal\menu_link_content\Entity\MenuLinkContent as MenuLinkContentBase;
-use Drupal\system\Entity\Menu;
 use Drupal\yse_cascades\Service\FieldUtils;
 use Drupal\yse_cascades\Service\PrimaryLink;
 
 /**
- * Implements hook_help().
- */
-function yse_cascades_help($route_name, RouteMatchInterface $route_match) {
-  if ($route_name == 'help.page.yse_cascades') {
-    $text = file_get_contents(__DIR__ . '/README.md');
-    if (!\Drupal::moduleHandler()->moduleExists('markdown')) {
-      return '<pre>' . $text . '</pre>';
-    }
-    else {
-      /** @var \Drupal\markdown\PluginManager\ParserManagerInterface $parser_manager */
-      $parser_manager = \Drupal::service('plugin.manager.markdown.parser');
-      $parser = $parser_manager->getDefaultParser([
-        'render_strategy' => ['type' => 'none'],
-      ]);
-      return $parser->parse($text);
-    }
-  }
-  return NULL;
-}
-
-
-/**
  * Implements hook_entity_base_field_info().
  *
- * Adds a view mode field for later using it per menu item and manage render
- * based on the view mode.
- * EntityTypeInterface
- * @see hook_entity_base_field_info()
+ * Adds the field that tells which menu link represents a page.
  */
-
-function yse_cascades_entity_base_field_info($entity_type) {
+function yse_cascades_entity_base_field_info(EntityTypeInterface $entity_type) {
   if ($entity_type->id() === 'menu_link_content') {
     return ['primary' => FieldUtils::getPrimaryFieldDefinition()];
   }
@@ -56,155 +26,141 @@ function yse_cascades_entity_base_field_info($entity_type) {
 
 /**
  * Implements hook_entity_extra_field_info().
- * Puts our source counter in the form config pages
  */
 function yse_cascades_entity_extra_field_info() {
-  $extra = \Drupal::service('yse_cascades.field_utils')->get_entity_extra_field_info();
-  return $extra;
+  return \Drupal::service('yse_cascades.field_utils')->getEntityExtraFieldInfo();
 }
 
-
 /**
- * Implements hook_form_FORM_ID_alter()
- */
-function yse_cascades_form_node_form_alter(&$form, Drupal\Core\Form\FormState $form_state, $form_id) {
-  $form_object = $form_state->getFormObject();
-  if (!$form_object || !$form_object instanceof ContentEntityForm) {
-    return;
-  }
-  \Drupal::service('yse_cascades.nodeform_utils')->form_node_form_alter($form, $form_state, $form_id);
-}
-
-/*
- * it appears that on ajax we miss something like   // \Drupal::formBuilder()->doBuildForm()
- * so we recreate much of that here.
- */
-
-/**
- * Implements hook_node_form_alter().
+ * Implements hook_form_alter().
  */
 function yse_cascades_form_alter(&$form, FormStateInterface $form_state, $form_id) {
+  \Drupal::service('yse_cascades.field_utils')->entityFormAlter($form, $form_state);
+}
 
-  $form_object = $form_state->getFormObject();
+/**
+ * Tells whether an element is in the menu link fields of the node form.
+ *
+ * @param array $element
+ *   The form element.
+ * @param string $property
+ *   The property with the names of the parents.
+ *
+ * @return bool
+ *   TRUE if it is one of the fields that this module adds.
+ */
+function _yse_cascades_is_menu_extra(array $element, string $property = '#field_parents'): bool {
+  return array_slice($element[$property] ?? [], 0, 2) === ['menu', 'extra'];
+}
 
-  if (!$form_object || !$form_object instanceof ContentEntityForm) {
+/**
+ * Implements hook_preprocess_HOOK() for form element templates.
+ *
+ * The fields that are added with AJAX do not go through the form builder, so
+ * they lack some of the usual names, classes and descriptions.
+ */
+function yse_cascades_preprocess_form_element(&$variables) {
+  $element = &$variables['element'];
+  if (!_yse_cascades_is_menu_extra($element)) {
     return;
   }
-  \Drupal::service('yse_cascades.field_utils')->node_form_alter($form, $form_state, $form_id);
-}
+  $id = $element['#attributes']['id'] ?? '';
 
-//function yse_cascades_preprocess_field_multiple_value_form(&$variables) {}
-
-function yse_cascades_preprocess_form_element(&$variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
-
-    if (in_array($variables['element']['#type'], ['checkbox', 'textfield', 'select'], TRUE)) {
-      if (empty($variables['element']['#name']) && !empty($variables['element']['#attributes']['id'])) {
-        $variables['element']['#name'] = $variables['element']['#attributes']['id'];
-      }
-      if (isset($variables['element']['#field_prefix'])) {
-        $variables['prefix'] = $variables['element']['#field_prefix'];
-        $variables['attributes']['class'][] = 'field_prefix__label__menu_extra';
-      }
+  if (in_array($element['#type'], ['checkbox', 'textfield', 'select'], TRUE)) {
+    if (empty($element['#name']) && $id) {
+      $element['#name'] = $id;
     }
-
-    //remove malformed classes
-    if (isset($variables['attributes']['class'])) {
-      $variables['attributes']['class'] = array_values(array_filter($variables['attributes']['class'], fn($m) => !in_array($m, ['js-form-item-', 'form-item-'])));
+    if (isset($element['#field_prefix'])) {
+      $variables['prefix'] = $element['#field_prefix'];
+      $variables['attributes']['class'][] = 'field_prefix__label__menu_extra';
     }
-
-    if (isset($variables['element']['#attributes']['id'])) {
-      $variables['attributes']['class'][] = 'js-form-item-' . $variables['element']['#attributes']['id'];
-      $variables['attributes']['class'][] = 'form-item-' . $variables['element']['#attributes']['id'];
-    }
-
-    if (!isset($variables['type']) && isset($variables['element']['#type'])) {
-      $variables['type'] = $variables['element']['#type'];
-    }
-
-    if (!isset($variables['name']) && isset($variables['element']['#name'])) {
-      $variables['name'] = $variables['element']['#name'];
-    }
-
-    $description_id = $variables['element']['#attributes']['id'] . '--description';
-    $description_attributes['id'] = $description_id;
-    $variables['description_display'] = $variables['element']['#description_display'];
-    if ($variables['element']['#description_display'] === 'invisible') {
-      $description_attributes['class'][] = 'visually-hidden';
-    }
-    $description_attributes['data-drupal-field-elements'] = 'description';
-    $variables['description']['attributes'] = new Attribute($description_attributes);
-    $variables['description']['content'] = $variables['element']['#description'];
-
-    // Add the description's id to the fieldset aria attributes.
-    $variables['attributes']['aria-describedby'] = $description_id;
-
   }
+
+  // Remove malformed classes.
+  if (isset($variables['attributes']['class'])) {
+    $malformed = ['js-form-item-', 'form-item-'];
+    $variables['attributes']['class'] = array_values(array_diff($variables['attributes']['class'], $malformed));
+  }
+  if ($id) {
+    $variables['attributes']['class'][] = 'js-form-item-' . $id;
+    $variables['attributes']['class'][] = 'form-item-' . $id;
+  }
+
+  $variables['type'] ??= $element['#type'] ?? NULL;
+  $variables['name'] ??= $element['#name'] ?? NULL;
+
+  $display = $element['#description_display'] ?? 'after';
+  $description_attributes = [
+    'id' => $id . '--description',
+    'data-drupal-field-elements' => 'description',
+  ];
+  if ($display === 'invisible') {
+    $description_attributes['class'][] = 'visually-hidden';
+  }
+  $variables['description_display'] = $display;
+  $variables['description'] = [
+    'attributes' => new Attribute($description_attributes),
+    'content' => $element['#description'] ?? NULL,
+  ];
+  $variables['attributes']['aria-describedby'] = $id . '--description';
 }
 
+/**
+ * Implements hook_preprocess_HOOK() for form element label templates.
+ */
 function yse_cascades_preprocess_form_element_label(&$variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#id']) && (strpos($variables['element']['#id'], 'edit-menu-extra') === 0)) {
-    if (empty($variables['element']['#for']) && !empty($variables['element']['#id'])) {
-      $variables['attributes']['for'] = $variables['element']['#id'];
-    }
-    if (isset($variables['element']['#for'])) {
-      $variables['attributes']['for'] = $variables['element']['#for'];
-    }
+  $id = $variables['element']['#id'] ?? '';
+  if (str_starts_with($id, 'edit-menu-extra')) {
+    $variables['attributes']['for'] = $variables['element']['#for'] ?? $id;
   }
 }
 
+/**
+ * Implements hook_preprocess_HOOK() for input templates.
+ */
 function yse_cascades_preprocess_input(&$variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
-    if (in_array($variables['element']['#type'], ['checkbox', 'textfield'], TRUE)) {
-      $variables['attributes']['class'][] = 'input' . '__' . $variables['element']['#type'] . '__menu_extra';
-    }
+  $element = $variables['element'];
+  if (_yse_cascades_is_menu_extra($element) && in_array($element['#type'], ['checkbox', 'textfield'], TRUE)) {
+    $variables['attributes']['class'][] = 'input__' . $element['#type'] . '__menu_extra';
   }
 }
 
+/**
+ * Implements hook_preprocess_HOOK() for select templates.
+ */
 function yse_cascades_preprocess_select(&$variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
+  if (_yse_cascades_is_menu_extra($variables['element'])) {
     $variables['attributes']['class'][] = 'select__menu_extra';
   }
 }
 
+/**
+ * Implements hook_preprocess_HOOK() for textarea templates.
+ */
 function yse_cascades_preprocess_textarea(&$variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
+  if (_yse_cascades_is_menu_extra($variables['element'])) {
     $variables['attributes']['class'][] = 'textarea__menu_extra';
   }
 }
 
-
+/**
+ * Implements hook_preprocess_HOOK() for container templates.
+ */
 function yse_cascades_preprocess_container(&$variables) {
-
-  if (!isset($variables['element']['#attributes'])) {
-    $variables['element'] += ['#attributes' => []];
+  $element = &$variables['element'];
+  if (!_yse_cascades_is_menu_extra($element, '#parents')) {
+    return;
   }
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#parents']) && count($variables['element']['#parents']) > 1 && $variables['element']['#parents'][0] == 'menu' && $variables['element']['#parents'][1] == 'extra') {
-    $variables['attributes']['class'][] = 'container__menu_extra';
-    $variables['attributes']['class'][] = 'js-form-wrapper';
-    $variables['attributes']['class'][] = 'form-wrapper';
-    // Assign an html ID.
-    if (!isset($variables['element']['#attributes']['id'])) {
-      if (isset($variables['element']['#id'])) {
-        $variables['attributes']['id'] = $variables['element']['#id'];
-        $variables['attributes']['data-drupal-selector'] = $variables['element']['#id'];
-      }
-      elseif (isset($variables['element']['#parents'])) {
-        $parentstr = 'edit-' . str_replace('_', '-', implode('-', $variables['element']['#parents']));
-        $variables['attributes']['id'] = $variables['element']['#id'] = $parentstr;
-        $variables['attributes']['data-drupal-selector'] = $parentstr;
-      }
-    }
-    $variables['has_parent'] = TRUE;
+  foreach (['container__menu_extra', 'js-form-wrapper', 'form-wrapper'] as $class) {
+    $variables['attributes']['class'][] = $class;
   }
+  if (!isset($element['#attributes']['id'])) {
+    $element['#id'] ??= 'edit-' . str_replace('_', '-', implode('-', $element['#parents']));
+    $variables['attributes']['id'] = $element['#id'];
+    $variables['attributes']['data-drupal-selector'] = $element['#id'];
+  }
+  $variables['has_parent'] = TRUE;
 }
-
 
 /**
  * Implements hook_ENTITY_TYPE_presave() for menu_link_content.
@@ -228,39 +184,28 @@ function yse_cascades_menu_link_content_update(MenuLinkContentInterface $entity)
 }
 
 /**
- * Implements hook_module_implements_alter().
- */
-function yse_cascades_module_implements_alter(&$implementations, $hook) {
-  if ($hook == 'form_node_form_alter' || $hook == 'entity_base_field_info') {
-    $group = $implementations['yse_cascades'];
-    unset($implementations['yse_cascades']);
-    $implementations['yse_cascades'] = $group;
-  }
-}
-
-
-/**
- * Implements hook_theme_suggestions_form_element().
+ * Implements hook_theme_suggestions_HOOK_alter() for form elements.
  */
 function yse_cascades_theme_suggestions_form_element_alter(&$suggestions, $variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
+  if (_yse_cascades_is_menu_extra($variables['element'])) {
     $suggestions[] = $variables['theme_hook_original'] . '__menu_extra';
   }
 }
 
-
+/**
+ * Implements hook_theme_suggestions_HOOK_alter() for input elements.
+ */
 function yse_cascades_theme_suggestions_input_alter(&$suggestions, $variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
+  if (_yse_cascades_is_menu_extra($variables['element'])) {
     $suggestions[] = 'input__' . $variables['element']['#type'] . '__nodeform';
   }
-
 }
 
+/**
+ * Implements hook_theme_suggestions_HOOK_alter() for select elements.
+ */
 function yse_cascades_theme_suggestions_select_alter(&$suggestions, $variables) {
-  //operate only on menu-extra elements
-  if (isset($variables['element']['#field_parents']) && count($variables['element']['#field_parents']) > 1 && $variables['element']['#field_parents'][0] == 'menu' && $variables['element']['#field_parents'][1] == 'extra') {
+  if (_yse_cascades_is_menu_extra($variables['element'])) {
     $suggestions[] = 'select__' . $variables['element']['#type'] . '__menu_extra';
   }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\yse_cascades\Kernel;
 
+use Behat\Mink\Driver\BrowserKitDriver;
 use Drupal\field\Entity\FieldConfig;
 use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\KernelTests\KernelTestBase;
@@ -72,6 +73,16 @@ abstract class CascadesKernelTestBase extends KernelTestBase {
   }
 
   /**
+   * Sets the menus in which pages can be placed.
+   */
+  protected function allowMenus(array $menus): void {
+    NodeType::load('page')
+      ->setThirdPartySetting('menu_ui', 'available_menus', $menus)
+      ->setThirdPartySetting('menu_ui', 'parent', $menus ? reset($menus) . ':' : '')
+      ->save();
+  }
+
+  /**
    * Creates a page.
    */
   protected function createPage(string $title): NodeInterface {
@@ -132,7 +143,9 @@ abstract class CascadesKernelTestBase extends KernelTestBase {
     }
     $values = array_filter($edit + $values, fn($value) => $value !== NULL);
     parse_str(http_build_query($values + $extra), $post);
-    $client = $this->getSession()->getDriver()->getClient();
+    $driver = $this->getSession()->getDriver();
+    $this->assertInstanceOf(BrowserKitDriver::class, $driver);
+    $client = $driver->getClient();
     $client->followRedirects(FALSE);
     $server = $query ? ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'] : [];
     $client->request('POST', '/' . $path . ($query ? '?' . http_build_query($query) : ''), $post, [], $server);

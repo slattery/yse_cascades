@@ -110,7 +110,7 @@ class PrimaryLink {
       }
       $candidates = $primary[$nid] ?? $candidates;
       $node = $this->entityTypeManager->getStorage('node')->load($nid);
-      $defaults = $node instanceof NodeInterface ? $this->nodeFormUtils->get_menu_link_defaults($node) : NULL;
+      $defaults = $node instanceof NodeInterface ? $this->nodeFormUtils->getMenuLinkDefaults($node) : NULL;
       $current = (int) ($defaults['entity_id'] ?? 0);
       $id = in_array($current, $candidates, TRUE) ? $current : reset($candidates);
       // Saving it clears the others.

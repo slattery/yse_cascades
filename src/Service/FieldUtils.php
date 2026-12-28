@@ -1,141 +1,42 @@
 <?php
 
-
 namespace Drupal\yse_cascades\Service;
-
-//I am going to get killed with interface vs non
 
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Entity\ContentEntityForm;
-use Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface;
-use Drupal\Core\Entity\EntityFieldManagerInterface;
-use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Entity\TranslatableInterface;
+use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Field\BaseFieldDefinition;
 use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Menu\MenuLinkManagerInterface;
+use Drupal\Core\Session\AccountInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\Url;
 use Drupal\menu_entity_index\TrackerInterface;
-use Drupal\menu_item_extras\Entity\MenuItemExtrasMenuLinkContent;
-use Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface;
-use Drupal\menu_item_extras\Utility\Utility as ExtraUtils;
-use Drupal\menu_link_content\Entity\MenuLinkContent as MenuLinkContentBase;
-use Drupal\yse_cascades\Service\NodeFormUtils;
-use Drupal\yse_cascades\Service\TreeUtils;
+use Drupal\menu_link_content\MenuLinkContentInterface;
+use Drupal\node\NodeInterface;
 
-use Drupal\Core\DependencyInjection\DependencySerializationTrait;
-
-
+/**
+ * Defines the primary field, and adds two reports to entity forms.
+ */
 class FieldUtils {
 
-  use DependencySerializationTrait;
+  use StringTranslationTrait;
 
-
-  /**
-   * The entity type manager.
-   *
-   * @var \Drupal\Core\Entity\EntityTypeManagerInterface
-   */
-  protected $entityTypeManager;
-
-  /**
-   * The entity field manager.
-   *
-   * @var \Drupal\Core\Entity\EntityFieldManagerInterface
-   */
-  protected $entityFieldManager;
-
-  /**
-   * The entity definition update manager.
-   *
-   * @var \Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface
-   */
-  protected $entityDefinitionUpdateManager;
-
-  /**
-   * The menu link manager.
-   *
-   * @var \Drupal\Core\Menu\MenuLinkManagerInterface
-   */
-  protected $menuLinkManager;
-
-  /**
-   * The menu link tree handler.
-   *
-   * @var \Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface
-   */
-  protected $menuLinkTreeHandler;
-
-  /**
-   * The menu entity index tracker.
-   *
-   * @var Drupal\menu_entity_index\TrackerInterface
-   */
-  protected $tracker;
-
-  /**
-   * The yse_cascades node form utils.
-   *
-   * @var \Drupal\yse_cascades\Service\NodeFormUtils
-   */
-  protected $nodeFormUtils;
-
-  /**
-   * The yse_cascades menu tree utils.
-   *
-   * @var \Drupal\yse_cascades\Service\TreeUtils
-   */
-  protected $treeUtils;
-
-  /**
-   * The current database connection.
-   *
-   * @var \Drupal\Core\Database\Connection
-   */
-  protected $connection;
-
-  /**
-   * NOT SURE IF THIS BECOMES A SHARED VAR..
-   * It is passed in
-   * The form state.
-   *
-   * @var \Drupal\Core\Form\FormStateInterface
-   */
-  //protected $formState;
-
-  /**
-   * FieldUtils constructor.
-   *
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
-   *  Entity type manager.
-   * @param \Drupal\Core\Entity\EntityFieldManagerInterface $entity_field_manager
-   *  The entity field manager.
-   * @param \Drupal\Core\Entity\EntityDefinitionUpdateManagerInterface $entity_definition_update_manager
-   *  Entity definition update manager.
-   * @param \Drupal\Core\Menu\MenuLinkManagerInterface $menu_link_manager
-   *  The menu link manager
-   * @param \Drupal\menu_item_extras\Service\MenuLinkTreeHandlerInterface $menu_link_tree_handler
-   *  The menu link tree handler
-   * @param \Drupal\menu_entity_index\TrackerInterface $tracker
-   *  The menu entity index tracker
-   * @param \Drupal\yse_cascades\Service\NodeFormUtils $node_form_utils
-   *  The yse_cascades node form utils
-   * @param \Drupal\yse_cascades\Service\TreeUtils $tree_utils
-   *  The yse_cascades menu tree utils
-   * @param \Drupal\Core\Database\Connection $connection
-   *   The current database connection.
-   */
-  public function __construct(EntityTypeManagerInterface $entity_type_manager, EntityFieldManagerInterface $entity_field_manager, EntityDefinitionUpdateManagerInterface $entity_definition_update_manager, MenuLinkManagerInterface $menu_link_manager, MenuLinkTreeHandlerInterface $menu_link_tree_handler, TrackerInterface $tracker, NodeFormUtils $node_form_utils, TreeUtils $tree_utils, Connection $connection) {
-    $this->entityTypeManager = $entity_type_manager;
-    $this->entityFieldManager = $entity_field_manager;
-    $this->entityDefinitionUpdateManager = $entity_definition_update_manager;
-    $this->menuLinkManager = $menu_link_manager;
-    $this->menuLinkTreeHandler = $menu_link_tree_handler;
-    $this->tracker = $tracker;
-    $this->nodeFormUtils = $node_form_utils;
-    $this->treeUtils = $tree_utils;
-    $this->connection = $connection;
+  public function __construct(
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected TrackerInterface $tracker,
+    protected NodeFormUtils $nodeFormUtils,
+    protected TreeUtils $treeUtils,
+    protected Connection $connection,
+    protected AccountInterface $currentUser,
+    protected ModuleHandlerInterface $moduleHandler,
+    TranslationInterface $string_translation,
+  ) {
+    $this->setStringTranslation($string_translation);
   }
 
   /**
@@ -150,12 +51,12 @@ class FieldUtils {
    */
   public static function getPrimaryFieldDefinition() {
     return BaseFieldDefinition::create('boolean')
-      ->setLabel(t('Primary'))
+      ->setLabel(new TranslatableMarkup('Primary'))
       ->setName('primary')
       ->setTargetEntityTypeId('menu_link_content')
       ->setTargetBundle(NULL)
       ->setProvider('yse_cascades')
-      ->setDescription(t('This exclusive flag governs which menu link item loads in a nodeform.'))
+      ->setDescription(new TranslatableMarkup('This exclusive flag governs which menu link item loads in a nodeform.'))
       ->setDisplayOptions('view', [
         'label' => 'hidden',
         'region' => 'hidden',
@@ -174,29 +75,22 @@ class FieldUtils {
       ->setDisplayConfigurable('form', TRUE);
   }
 
-
   /**
-   * Implements hook_entity_extra_field_info().
-   * Puts our source counter in the form config pages
+   * Gets the extra fields, for hook_entity_extra_field_info().
+   *
+   * @return array
+   *   The report on tokens, for the entity types in the menu entity index. The
+   *   index adds the one on menu links itself.
    */
-  function get_entity_extra_field_info() {
+  public function getEntityExtraFieldInfo(): array {
     $extra = [];
-    //ROCKING WITH THE MENU ENTITY INDEX AS A GUIDE
     foreach ($this->tracker->getTrackedEntityTypes() as $entity_type_id) {
-      $subtype_entity_type = $this->entityTypeManager->getDefinition($entity_type_id)->getBundleEntityType();
-      if (!$subtype_entity_type) {
-        $extra[$entity_type_id][$entity_type_id]['form']['cascades_for_node'] = [
-          'label' => t('Inheritance Node List'),
-          'description' => t('Lists nodes that this node can get values from.'),
-          'visible' => FALSE,
-        ];
-        continue;
-      }
-      $subtypes = $this->entityTypeManager->getStorage($subtype_entity_type)->loadMultiple();
-      foreach ($subtypes as $machine_name => $subtype) {
-        $extra[$entity_type_id][$subtype->id()]['form']['cascades_for_node'] = [
-          'label' => t('Inheritance Node List'),
-          'description' => t('Lists nodes that this node can get values from.'),
+      $bundle_type = $this->entityTypeManager->getDefinition($entity_type_id)->getBundleEntityType();
+      $bundles = $bundle_type ? array_keys($this->entityTypeManager->getStorage($bundle_type)->loadMultiple()) : [$entity_type_id];
+      foreach ($bundles as $bundle) {
+        $extra[$entity_type_id][$bundle]['form']['cascades_for_node'] = [
+          'label' => $this->t('Inheritance Node List'),
+          'description' => $this->t('Lists nodes that this node can get values from.'),
           'visible' => FALSE,
         ];
       }
@@ -204,262 +98,133 @@ class FieldUtils {
     return $extra;
   }
 
-
-
-
-  //this had a live ref to edit form in place
-
-
   /**
-   * Implements hook_node_form_alter().
+   * Adds the reports to the edit forms of entities, for hook_form_alter().
+   *
+   * @param array $form
+   *   The form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
    */
-  function node_form_alter(&$form, FormStateInterface $form_state, $form_id) {
+  public function entityFormAlter(array &$form, FormStateInterface $form_state): void {
     $form_object = $form_state->getFormObject();
-
-    if (!$form_object || !$form_object instanceof ContentEntityForm) {
-      // We only care about entity forms.
+    // New entities have no menu links yet.
+    if (!$form_object instanceof ContentEntityForm || $form_object->getOperation() !== 'edit') {
       return;
     }
-    elseif ($form_object->getOperation() != 'edit') {
-      // New entities are always unreferenced.
-      return;
-    }
-    $entity = $form_state->getFormObject()->getEntity();
-
+    $entity = $form_object->getEntity();
     if (!in_array($entity->getEntityTypeId(), $this->tracker->getTrackedEntityTypes())) {
-      // Tracking is not enabled for this entity type.
       return;
     }
 
-    // Add reference tracker pseudo-field.
-    // THIS NEEDS TO BE IN SERVICES
-    $data = self::_getMenuEntityIndexExtras($entity);
-
+    // This replaces the table of the Menu Entity Index module.
+    $links = $this->getMenuLinkRows($entity);
     $form['menu_entity_index'] = [
       '#type' => 'details',
-      '#title' => \Drupal::translation()->formatPlural(
-        count($data),
-        'Referenced by 1 menu link',
-        'Referenced by @count menu links'
-      ),
+      '#title' => $this->formatPlural(count($links), 'Referenced by 1 menu link', 'Referenced by @count menu links'),
       '#open' => FALSE,
-      '#access' => \Drupal::currentUser()->hasPermission('view menu_entity_index form field'),
+      '#access' => $this->currentUser->hasPermission('view menu_entity_index form field'),
+      'table' => [
+        '#type' => 'table',
+        '#header' => [
+          $this->t('Menu'),
+          $this->t('Label'),
+          $this->t('Level'),
+          $this->t('Primary'),
+        ],
+        '#empty' => $this->t('- None -'),
+      ] + $links,
     ];
 
-    $xtra = \Drupal::service('module_handler')->moduleExists('menu_item_extras') ? TRUE : FALSE;
-
-    $form['menu_entity_index']['table'] = [
-      '#type' => 'table',
-      '#header' => [
-        t('Menu'),
-        t('Label'),
-        t('Level'),
-      ],
-      '#empty' => t('- None -'),
-    ];
-
-    if ($xtra) {
-      //array_push($form['menu_entity_index']['table']['#header'], t('Primary'), t('Home'), t('Source'));
-      array_push($form['menu_entity_index']['table']['#header'], t('Primary'));
-    }
-
-
-    foreach ($data as $row) {
-      $assoc = [
-        'menu' => [
-          '#markup' => $row['menu_name'],
-        ],
-        'label' => empty($row['link']) ? [
-          '#markup' => $row['label'],
-        ] : [
-          '#type' => 'link',
-          '#title' => $row['label'],
-          '#url' => $row['link'],
-        ],
-        'level' => [
-          '#markup' => $row['level'],
-        ],
-      ];
-
-      if ($xtra) {
-        $assoc += [
-          'primary' => [
-            '#markup' => $row['primary'],
-          ]
-        ];
-      }
-
-      $form['menu_entity_index']['table'][] = $assoc;
-    }
-
-
-
-    if ($xtra) {
-
-      $donors = self::_getCascadeNodesExtras($entity);
-      if (!empty($donors)) {
-
-        $form['cascades_for_node'] = [
-          '#type' => 'details',
-          '#title' => \Drupal::translation()->formatPlural(
-            count($donors),
-            'May get values from 1 token set',
-            'May get values from @count tokens'
-          ),
-          '#open' => FALSE,
-          '#access' => \Drupal::currentUser()->hasPermission('administer nodes'),
-          '#description' => t('Please refer to the <a href="@help" target="_blank">help page</a> for more details on token use.', ['@help' => Url::fromRoute('help.page', ['name' => 'yse_cascades'])->toString()]),
-
-        ];
-
-        $form['cascades_for_node']['table'] = [
+    $tokens = $entity instanceof NodeInterface ? $this->getTokenRows($entity) : [];
+    if ($tokens) {
+      $form['cascades_for_node'] = [
+        '#type' => 'details',
+        '#title' => $this->formatPlural(count($tokens), 'May get values from 1 token set', 'May get values from @count tokens'),
+        '#open' => FALSE,
+        '#access' => $this->currentUser->hasPermission('administer nodes'),
+        'table' => [
           '#type' => 'table',
-          '#header' => [
-            t('Base'),
-            t('Type'),
-            t('Result'),
-
-          ],
-          '#empty' => t('- None -'),
-        ];
-
-        foreach ($donors as $row) {
-          $assoc = [
-            'base' => [
-              '#markup' => $row['token_base'],
-            ],
-            'type' => [
-              '#markup' => $row['technique'],
-            ],
-            'result' => [
-              '#markup' => $row['resultmarkup'],
-            ],
-
-          ];
-
-          $form['cascades_for_node']['table'][] = $assoc;
-        }
+          '#header' => [$this->t('Base'), $this->t('Type'), $this->t('Result')],
+          '#empty' => $this->t('- None -'),
+        ] + $tokens,
+      ];
+      if ($this->moduleHandler->moduleExists('help')) {
+        $form['cascades_for_node']['#description'] = $this->t('Please refer to the <a href=":help" target="_blank">help page</a> for more details on token use.', [
+          ':help' => Url::fromRoute('help.page', ['name' => 'yse_cascades'])->toString(),
+        ]);
       }
     }
   }
 
-  function _getMenuEntityIndexExtras(EntityInterface $entity) {
-    $data = [];
-    $type = $entity->getEntityTypeId();
-    if (in_array($entity->getEntityTypeId(), $this->tracker->getTrackedEntityTypes())) {
-      $id = $entity->id();
-      $result = $this->connection->select('menu_entity_index')
-        ->fields('menu_entity_index', [
-          'entity_type',
-          'entity_id',
-          'entity_uuid',
-          'menu_name',
-          'level',
-          'langcode',
-        ])
-        ->condition('target_type', $type)
-        ->condition('target_id', $id)
-        ->orderBy('menu_name', 'ASC')
-        ->orderBy('level', 'ASC')
-        ->execute();
-      $menus = [];
-      foreach ($result as $row) {
-        if (!isset($menus[$row->menu_name])) {
-          $entity = $this->entityTypeManager->getStorage('menu')->load($row->menu_name);
-          $menus[$row->menu_name] = $entity->label();
-        }
-
-        $entity = $this->entityTypeManager->getStorage($row->entity_type)->load($row->entity_id);
-        if ($entity instanceof TranslatableInterface && $entity->hasTranslation($row->langcode)) {
-          $entity = $entity->getTranslation($row->langcode);
-        }
-        if ($entity) {
-          $rowdata = [
-            'menu_name' => $menus[$row->menu_name],
-            'level' => $row->level,
-            'label' => $entity->getTitle(),
-            'link' => $entity->access('view') ? $entity->toUrl() : '',
-            'language' => $entity->language()->getName(),
-          ];
-          if (\Drupal::service('module_handler')->moduleExists('menu_item_extras')) {
-            $plugin = 'menu_link_content:' . $row->entity_uuid;
-            $menu_link_content = $this->menuLinkManager->createInstance($plugin);
-            // lets see if this menu link has extras
-            $menu_link_xentity = $this->menuLinkTreeHandler->getMenuLinkItemEntity($menu_link_content);
-            if (!empty($menu_link_xentity)) {
-              $menu_link_primary = $menu_link_xentity->hasField('primary') ? $menu_link_xentity->get('primary')->value : FALSE;
-            }
-
-            $rowdata += [
-              'primary' => $menu_link_primary,
-            ];
-
-          }
-          $data[] = $rowdata;
-        }
+  /**
+   * Gets a table row for each menu link to an entity.
+   */
+  protected function getMenuLinkRows(EntityInterface $entity): array {
+    $result = $this->connection->select('menu_entity_index', 'i')
+      ->fields('i', ['entity_id', 'menu_name', 'level', 'langcode'])
+      ->condition('target_type', $entity->getEntityTypeId())
+      ->condition('target_id', $entity->id())
+      ->condition('entity_type', 'menu_link_content')
+      ->orderBy('menu_name')
+      ->orderBy('level')
+      ->execute();
+    $rows = [];
+    foreach ($result as $row) {
+      $link = $this->entityTypeManager->getStorage('menu_link_content')->load($row->entity_id);
+      if (!$link instanceof MenuLinkContentInterface) {
+        continue;
       }
+      if ($link instanceof TranslatableInterface && $link->hasTranslation($row->langcode)) {
+        $link = $link->getTranslation($row->langcode);
+      }
+      $menu = $this->entityTypeManager->getStorage('menu')->load($row->menu_name);
+      $rows[] = [
+        'menu' => ['#plain_text' => $menu?->label() ?? $row->menu_name],
+        'label' => $link->access('view') ? [
+          '#type' => 'link',
+          '#title' => $link->getTitle(),
+          '#url' => $link->toUrl(),
+        ] : ['#plain_text' => $link->getTitle()],
+        'level' => ['#plain_text' => $row->level],
+        'primary' => ['#plain_text' => $link->get('primary')->value ?? ''],
+      ];
     }
-    return $data;
+    return $rows;
   }
 
-  function _getCascadeNodesExtras(EntityInterface $entity) {
-
-    $entity_id = $entity->id();
-    $node_type = $entity->type->entity;
-    //returns machine names for menus available to this node
-    //and therefore could be attached to the nodeform
-    $type_menus = $node_type->getThirdPartySetting('menu_ui', 'available_menus', ['main']);
-    if (empty(array_values($type_menus))) {
-      return;
+  /**
+   * Gets a table row for each field that gives a node values through tokens.
+   */
+  protected function getTokenRows(NodeInterface $node): array {
+    $defaults = $this->nodeFormUtils->getMenuLinkDefaults($node);
+    if (empty($defaults['id'])) {
+      return [];
     }
-    //This gives us one again, not an array. Should check for extras first...
-    $menu_link_info = $this->nodeFormUtils->get_menu_link_defaults($entity);
-    if (!empty($menu_link_info['entity_id'])) {
-      $menu_link = MenuLinkContentBase::load($menu_link_info['entity_id']);
-      $is_extra = ExtraUtils::checkBundleHasExtraFieldsThanEntity('menu_link_content', $menu_link->getMenuName());
-      if ($is_extra) {
-        $menu_link = MenuItemExtrasMenuLinkContent::load($menu_link_info['entity_id']);
+    $rows = [];
+    foreach ($this->treeUtils->harvestMenuLinkContentExtras($defaults['id']) as $field_name => $result) {
+      $technique = $result['technique'];
+      if (!in_array($technique, ['catalog', 'collect', 'levelup', 'feature'], TRUE) || empty($result['source_nodes'])) {
+        continue;
       }
-    }
-    else {
-      return;
-    }
-
-    $plugin_id = $menu_link->getPluginId();
-    if (!empty($plugin_id)) {
-      $menusteps = $this->menuLinkManager->getParentIds($plugin_id);
-      $harvest_results = $this->treeUtils->harvest_menu_link_content_extras($plugin_id, $menusteps);
-      $extrarows = [];
-      if (!empty($harvest_results)) {
-        foreach ($harvest_results as $fieldkey => $result) {
-          $rowdata = $resultmarkup = [];
-          //TODO config this array
-          foreach (['catalog', 'collect', 'levelup', 'feature'] as $technique) {
-            if (str_starts_with($fieldkey, "field_{$technique}")) {
-              if (!empty($result['source_nodes']) && is_array($result['source_nodes']) && count($result['source_nodes']) > 0) {
-                $kv = array_combine($result['source_nodes'], $result['value_string']);
-                foreach ($kv as $k => $v) {
-                  $resultmarkup[] = "<a href='/node/{$k}' target='_xtra' class='xtramarkup'>{$v}</a>";
-                }
-                $rowdata = [
-                  'token_base' => ($technique == 'levelup') ? "cascades:{$result['field_name']}:levelup" : "cascades:{$result['field_name']}",
-                  'field_name' => $result['field_name'],
-                  'technique' => $result['technique'],
-                  'resultmarkup' => implode(', ', $resultmarkup),
-                ];
-              }
-              if (!empty($rowdata['field_name'])) {
-                $extrarows[] = $rowdata;
-              }
-            }
-          }
-        }
-        return $extrarows;
+      $values = [];
+      foreach ($result['value_string'] as $key => $value) {
+        $nid = $result['source_nodes'][$key] ?? NULL;
+        $values[] = ($nid ? [
+          '#type' => 'link',
+          '#title' => $value,
+          '#url' => Url::fromRoute('entity.node.canonical', ['node' => $nid]),
+          '#attributes' => ['target' => '_xtra', 'class' => ['xtramarkup']],
+        ] : ['#plain_text' => $value]) + ['#prefix' => $values ? ', ' : ''];
       }
+      $token = 'cascades:' . str_replace('field_', 'token_', $field_name);
+      $rows[] = [
+        'base' => ['#plain_text' => $technique === 'levelup' ? $token . ':levelup' : $token],
+        'type' => ['#plain_text' => $technique],
+        'result' => $values,
+      ];
     }
-    else {
-      return;
-    }
+    return $rows;
   }
 
 }

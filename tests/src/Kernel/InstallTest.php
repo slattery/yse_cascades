@@ -58,6 +58,14 @@ class InstallTest extends KernelTestBase {
     $this->assertSame('1', $storage->load(1)->get('primary')->value);
     $this->assertEmpty($storage->load(2)->get('primary')->value);
 
+    // The update for old sites creates the field if it is missing.
+    \Drupal::moduleHandler()->loadInclude('yse_cascades', 'install');
+    $this->assertSame('The field already exists.', (string) yse_cascades_update_9005());
+    $manager = \Drupal::entityDefinitionUpdateManager();
+    $manager->uninstallFieldStorageDefinition($manager->getFieldStorageDefinition('primary', 'menu_link_content'));
+    $this->assertSame('Created the field.', (string) yse_cascades_update_9005());
+    $this->assertArrayNotHasKey('menu_link_content', $manager->getChangeList());
+
     \Drupal::service('module_installer')->uninstall(['yse_cascades']);
 
     $this->assertFalse(\Drupal::database()->schema()->fieldExists('menu_link_content_data', 'primary'));
